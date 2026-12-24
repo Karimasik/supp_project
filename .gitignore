@@ -1,0 +1,29 @@
+# Виртуальное окружение (не коммитим!)
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# База данных (у каждого своя)
+portfolio.db
+portfolio_*.db
+
+# Настройки (у каждого свои)
+settings.json
+
+# Папка бэкапов
+backups/
+
+# Результат сборки
+build/
+dist/
+*.spec.bak
+
+# Файлы IDE
+.idea/
+.vscode/
+*.swp
+
+# OS файлы
+Thumbs.db
+.DS_Store
