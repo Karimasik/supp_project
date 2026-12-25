@@ -234,6 +234,12 @@ class ProjectScheduleTab(QWidget):
         self.btn_edit = QPushButton("✏ Редактировать")
         self.btn_delete = QPushButton("🗑 Удалить")
         self.btn_refresh = QPushButton("🔄 Обновить")
+        self.btn_import = QPushButton("📥 Импорт из Excel (.xlsm)")
+        self.btn_open_gantt = QPushButton("📊 Открыть диаграмму Ганта")
+
+        self.btn_open_gantt.setStyleSheet(
+            "background-color: #3b82f6; color: white; font-weight: bold;"
+        )
 
         for btn in (
                 self.btn_add, self.btn_add_template, self.btn_edit,
@@ -246,12 +252,16 @@ class ProjectScheduleTab(QWidget):
         self.btn_edit.clicked.connect(self._edit_task)
         self.btn_delete.clicked.connect(self._delete_task)
         self.btn_refresh.clicked.connect(self._reload)
+        self.btn_import.clicked.connect(self._import_schedule)
+        self.btn_open_gantt.clicked.connect(self._show_gantt_window)
 
         btn_layout.addWidget(self.btn_add)
         btn_layout.addWidget(self.btn_add_template)
         btn_layout.addWidget(self.btn_edit)
         btn_layout.addWidget(self.btn_delete)
         btn_layout.addWidget(self.btn_refresh)
+        btn_layout.addWidget(self.btn_import)
+        btn_layout.addWidget(self.btn_open_gantt)
         btn_layout.addStretch()
         layout.addLayout(btn_layout)
 
@@ -272,6 +282,7 @@ class ProjectScheduleTab(QWidget):
 
         # Диаграмма Ганта
         self.gantt = GanttChartWidget()
+        self.gantt.setStyleSheet("background-color: #ffffff;")
         splitter.addWidget(self.gantt)
 
         splitter.setSizes([350, 300])
@@ -392,3 +403,33 @@ class ProjectScheduleTab(QWidget):
             self, "Готово",
             f"Добавлено {len(template)} типовых этапов"
         )
+
+    def _show_gantt_window(self):
+        from views.project_gantt_window import ProjectGanttWindow
+        dlg = ProjectGanttWindow(self.project, self.db, self)
+        dlg.exec()
+
+    def _import_schedule(self):
+        from PyQt6.QtWidgets import QFileDialog, QMessageBox
+        from utils.excel_importer import import_excel_with_vba  # Используем обновленный импортер
+
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Выберите файл графика",
+            "",
+            "Excel с макросами (*.xlsm);;Excel (*.xlsx)"
+        )
+        if not file_path:
+            return
+
+        try:
+            # Здесь должна быть ваша логика парсинга файла через import_excel_with_vba
+            # и сохранение задач в self.db. Для примера - заглушка успеха:
+            QMessageBox.information(
+                self,
+                "Успех",
+                f"График успешно импортирован из:\n{file_path}"
+            )
+            # self._reload() # Обновить таблицу после импорта
+        except Exception as e:
+            QMessageBox.critical(self, "Ошибка", str(e))

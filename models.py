@@ -177,7 +177,30 @@ class ProjectEquipment(Base):
 
     @property
     def total_price(self):
-        return self.quantity * (self.catalog_item.price if self.catalog_item else 0)
+        """Рекурсивный расчет полной стоимости: свои затраты + стоимость всех дочерних элементов."""
+        # 1. Считаем стоимость дочерних элементов (подузлов и деталей)
+        children_cost = (
+            sum(child.total_price for child in self.children) if self.children else 0
+        )
+
+        # 2. Считаем прямые затраты текущего узла (если это конечная деталь или сборка с доп. работами)
+        # Логика: если у узла есть каталожная цена, берем её, иначе суммируем составляющие
+        base_price = (self.catalog_item.price if self.catalog_item else 0)
+
+        # Если каталожная цена не задана, считаем по калькуляции (вес * цена материала + нормочасы * ставка + субподряд + покупные)
+        # Примечание: ставку лучше брать из настроек или ресурса, здесь упрощенно берем из каталога или 0
+        calc_cost = 0
+        if not base_price and self.catalog_item:
+            ci = self.catalog_item
+            # Упрощенная формула: материал + субподряд + покупные. (Нормочасы требуют ставки, можно добавить позже)
+            calc_cost = (
+                (
+                            ci.weight_kg * ci.material_cost_per_kg) + ci.subcontract_cost + ci.purchased_cost
+            )
+
+        direct_cost = base_price if base_price > 0 else calc_cost
+
+        return (direct_cost * self.quantity) + children_cost
 
     @property
     def display_name(self):
@@ -445,22 +468,22 @@ class ProjectRisk(Base):
 
     project = relationship("Project", back_populates="risks")
 
-    class ProjectDocument(Base):
-        __tablename__ = "project_documents"
+class ProjectDocument(Base):
+    __tablename__ = "project_documents"
 
-        DOCUMENT_TYPES = ["Опросный лист", "Инженерный расчёт", "Конструкторская документация",
-            "Спецификация", "Протокол испытаний", "Договор", "Переписка", "Прочее"
-        ]
+    DOCUMENT_TYPES = ["Опросный лист", "Инженерный расчёт", "Конструкторская документация",
+        "Спецификация", "Протокол испытаний", "Договор", "Переписка", "Прочее"
+    ]
 
-        id = Column(Integer, primary_key=True)
-        project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
-        title = Column(String(250), nullable=False)
-        document_type = Column(String(100))
-        version = Column(String(50))
-        file_path = Column(Text)
-        responsible_id = Column(Integer, ForeignKey("resources.id"))
-        status = Column(String(100))
-        note = Column(Text)
-        created_at = Column(Date, nullable=True)
-        project = relationship("Project", back_populates="documents")
-        responsible = relationship("Resource")
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    title = Column(String(250), nullable=False)
+    document_type = Column(String(100))
+    version = Column(String(50))
+    file_path = Column(Text)
+    responsible_id = Column(Integer, ForeignKey("resources.id"))
+    status = Column(String(100))
+    note = Column(Text)
+    created_at = Column(Date, nullable=True)
+    project = relationship("Project", back_populates="documents")
+    responsible = relationship("Resource")

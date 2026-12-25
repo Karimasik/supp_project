@@ -45,7 +45,7 @@ def init_db():
     # Импортируем ВСЕ модели, чтобы SQLAlchemy зарегистрировал их в Base.metadata
     from models import (
         Project, EquipmentCatalog, Task, BudgetItem, Resource,
-        ProjectEquipment, Milestone, ProjectStage, ProjectPayment, ProjectRisk
+        ProjectEquipment, Milestone, ProjectStage, ProjectPayment, ProjectRisk, ProjectDocument
     )
     Base.metadata.create_all(bind=engine)
 

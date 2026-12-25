@@ -1,6 +1,8 @@
 # utils/excel_importer.py
 import pandas as pd
 import re
+import win32com.client as win32
+import os
 from typing import List, Dict, Optional
 from sqlalchemy.orm import Session
 
@@ -237,6 +239,47 @@ def import_registry_from_excel(file_path: str, db: Session) -> Dict:
 
     return stats
 
+def import_excel_with_vba(file_path: str):
+    """Открывает Excel, выполняет макросы/пересчет и возвращает данные через pandas."""
+    if not os.path.exists(file_path):
+        raise FileNotFoundError("Файл не найден")
+
+    # Абсолютный путь обязателен для win32com
+    abs_path = os.path.abspath(file_path)
+
+    try:
+        # Запускаем невидимый экземпляр Excel
+        excel = win32.Dispatch("Excel.Application")
+        excel.Visible = False
+        excel.DisplayAlerts = False
+
+        # Открываем книгу (это автоматически запускает макросы Auto_Open / Workbook_Open)
+        wb = excel.Workbooks.Open(abs_path)
+
+        # Принудительно пересчитываем все формулы и макросы
+        wb.Application.CalculateFull()
+
+        # Сохраняем как обычный xlsx без макросов во временный файл для безопасного чтения pandas
+        temp_path = abs_path.replace(".xlsm", "_temp.xlsx").replace(
+            ".xls",
+            "_temp.xlsx"
+        )
+        wb.SaveAs(temp_path, FileFormat=51)  # 51 = xlsx
+        wb.Close(False)
+        excel.Quit()
+
+        # Теперь читаем чистые данные через pandas
+        import pandas as pd
+        df = pd.read_excel(temp_path, sheet_name=0)
+
+        # Удаляем временный файл
+        os.remove(temp_path)
+        return df
+
+    except Exception as e:
+        raise RuntimeError(
+            f"Ошибка работы с Excel/VBA: {e}. Убедитесь, что Excel установлен."
+        )
 
 def _parse_date(value) -> Optional[date]:
     """Парсит дату из Excel."""

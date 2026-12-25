@@ -19,7 +19,7 @@ class ResourceMatrixView(QWidget):
 
     # Пороги загрузки (часов в неделю)
     OVERLOAD_THRESHOLD = 40  # > 40 часов = перегруз (красный)
-    UNDERLOAD_THRESHOLD = 20  # < 20 часов = простой (жёлтый)
+    UNDERLOAD_THRESHOLD = 20  # < 20 часов = простой (зеленый)
 
     def __init__(self):
         super().__init__()
@@ -194,6 +194,9 @@ class ResourceMatrixView(QWidget):
 
         total_hours = 0
         for task in tasks:
+            if task.start_date is None or task.end_date is None:
+                continue # Пропускаем задачи без дат
+
             # Рассчитываем, сколько дней задачи попадает в эту неделю
             overlap_start = max(task.start_date, week_start)
             overlap_end = min(task.end_date, week_end)

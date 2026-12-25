@@ -1,6 +1,7 @@
 # views/project_detail_view.py
 from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QTabWidget, QLabel,
-                              QHBoxLayout, QPushButton)
+                              QApplication, QHBoxLayout, QPushButton, QWidget, QScrollArea)
+from PyQt6.QtCore import Qt
 from sqlalchemy.orm import Session
 
 from models import Project
@@ -17,34 +18,86 @@ from views.project_finance_tab import ProjectFinanceTab
 class ProjectDetailView(QDialog):
     def __init__(self, project_id: int, db: Session, parent=None):
         super().__init__(parent)
+        # Разрешаем разворачивание на весь экран и перемещение
+        # Стандартное поведение окна Windows: можно сворачивать, разворачивать, закрывать
+        self.setWindowFlags(
+            Qt.WindowType.Window |
+            Qt.WindowType.WindowMinMaxButtonsHint |
+            Qt.WindowType.WindowCloseButtonHint |
+            Qt.WindowType.WindowTitleHint
+        )
+
         self.project_id = project_id
         self.db = db
-        self.project = self.db.query(Project).get(project_id)
-        self.setWindowTitle(f"Проект: {self.project.name} ({self.project.code})")
-        self.setMinimumSize(1300, 850)
+        self.project = self.db.get(Project, project_id)
+        self.setWindowTitle(
+            f"🚀 {self.project.name} ({self.project.code or 'Без шифра'})"
+        )
+        # Адаптивный размер: 80% от экрана, но не меньше 1200x800
+        screen = QApplication.primaryScreen().geometry()
+        width = int(screen.width() * 0.8)
+        height = int(screen.height() * 0.8)
+        self.resize(max(width, 800), max(height, 600))
+
+        # Центрируем окно на экране
+        x = (screen.width() - self.width()) // 2
+        y = (screen.height() - self.height()) // 2
+        self.move(x, y)
+
         self._init_ui()
 
     def _init_ui(self):
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
-        # Шапка
-        header = QHBoxLayout()
-        title = QLabel(f"<h2>{self.project.name}</h2>")
-        header.addWidget(title)
-        header.addStretch()
+        # Шапка (Header)
+        header = QWidget()
+        header.setStyleSheet(
+            "background-color: #ffffff; border-bottom: 1px solid #e2e8f0; padding: 15px;"
+        )
+        header_layout = QHBoxLayout(header)
+
+        title = QLabel(f"<h2 style='margin:0; color:#0f172a;'>{self.project.name}</h2>")
+        header_layout.addWidget(title)
+        header_layout.addStretch()
 
         self.lbl_health = QLabel()
-        self.lbl_health.setStyleSheet("font-size: 18px; font-weight: bold; padding: 10px;")
+        self.lbl_health.setStyleSheet(
+            "padding: 8px 16px; border-radius: 20px; font-weight: bold; color: white;"
+        )
         self._update_health_label()
-        header.addWidget(self.lbl_health)
-        layout.addLayout(header)
+        header_layout.addWidget(self.lbl_health)
+        layout.addWidget(header)
 
-        # Вкладки
+        # Вкладки с отступами
         self.tabs = QTabWidget()
-        self.tabs.setStyleSheet("""
-            QTabBar::tab { padding: 10px 20px; font-size: 12px; }
-            QTabBar::tab:selected { background-color: #3498db; color: white; }
-        """)
+        self.tabs.setDocumentMode(True)  # Делает вкладки плоскими и современными
+        self.tabs.setStyleSheet(
+            """
+            QTabWidget::pane { border: none; background-color: #f8fafc; }
+            QTabBar::tab { 
+                background-color: transparent; color: #64748b; 
+                padding: 12px 24px; font-size: 13px; font-weight: 600; 
+                border-bottom: 3px solid transparent; 
+            }
+            QTabBar::tab:selected { color: #3b82f6; border-bottom: 3px solid #3b82f6; }
+            QTabBar::tab:hover:!selected { color: #334155; background-color: #f1f5f9; border-radius: 6px 6px 0 0; }
+        """
+        )
+
+        # Скроллируемая область для вкладок, чтобы ничего не обрезалось
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        tabs_container = QWidget()
+        tabs_layout = QVBoxLayout(tabs_container)
+        tabs_layout.setContentsMargins(15, 15, 15, 15)
+        tabs_layout.addWidget(self.tabs)
+
+        scroll.setWidget(tabs_container)
+        layout.addWidget(scroll)
 
         # ⭐ 1. ПУЛЬТ УПРАВЛЕНИЯ (первая вкладка!)
         self.control_panel = ProjectControlPanelTab(self.project, self.db)
@@ -96,13 +149,13 @@ class ProjectDetailView(QDialog):
         from utils.health_calculator import calculate_project_health
         health = calculate_project_health(self.project)
         color_map = {
-            "🟢": ("#27ae60", "Проект в норме"),
-            "🟡": ("#f39c12", "Требует внимания"),
-            "🔴": ("#e74c3c", "Критическая ситуация"),
+            "🟢": ("#10b981", "Проект в норме"),
+            "🟡": ("#f59e0b", "Требует внимания"),
+            "🔴": ("#ef4444", "Критическая ситуация"),
         }
-        color, text = color_map.get(health.value, ("#95a5a6", "—"))
-        self.lbl_health.setStyleSheet(f"""
-            font-size: 16px; font-weight: bold; padding: 10px 20px;
-            background-color: {color}; color: white; border-radius: 5px;
-        """)
+        color, text = color_map.get(health.value, ("#94a3b8", "—"))
+        self.lbl_health.setStyleSheet(
+            f"background-color: "
+            f"{color}; color: white; border-radius: 20px; padding: 8px 16px; font-weight: 600; font-size: 13px;"
+        )
         self.lbl_health.setText(f"{health.value} {text}")

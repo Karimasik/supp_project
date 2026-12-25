@@ -1,47 +1,38 @@
 from PyQt6.QtWidgets import QDateEdit
-from PyQt6.QtCore import QDate
+from PyQt6.QtCore import QDate, Qt
 
 
 class NullableDateEdit(QDateEdit):
-    """Поле даты, которое может быть пустым."""
-
     def __init__(self, parent=None):
         super().__init__(parent)
-
         self.setCalendarPopup(True)
         self.setDisplayFormat("dd.MM.yyyy")
 
-        self._empty_date = QDate(1900, 1, 1)
+        # Минимальная дата - 2000 год (адекватный минимум для проектов)
+        self.setMinimumDate(QDate(2000, 1, 1))
 
-        self.setMinimumDate(self._empty_date)
-        self.setSpecialValueText("—")
-        self.setDate(self._empty_date)
+        # Специальный текст для пустого значения
+        self.setSpecialValueText("— Не задано —")
+
+        # Кнопка очистки
+        self.setButtonSymbols(QDateEdit.ButtonSymbols.NoButtons)
 
     def set_value(self, value):
-        """Устанавливает Python-дату или пустое значение."""
-
         if value is None:
-            self.setDate(self._empty_date)
+            self.setDate(
+                self.minimumDate()
+            )  # Используем минимум для триггера SpecialValueText
             return
-
-        self.setDate(
-            QDate(
-                value.year,
-                value.month,
-                value.day
-            )
-        )
+        self.setDate(QDate(value.year, value.month, value.day))
 
     def value(self):
-        """Возвращает datetime.date или None."""
-
         current = self.date()
-
-        if current == self._empty_date:
+        # Если дата равна минимальной (нашей "пустой"), возвращаем None
+        if current == self.minimumDate():
             return None
-
         return current.toPyDate()
 
-    def clear_value(self):
-        """Очищает дату."""
-        self.setDate(self._empty_date)
+    def focusInEvent(self, event):
+        if self.date() == self.minimumDate():
+            self.setDate(QDate.currentDate())
+        super().focusInEvent(event)

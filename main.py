@@ -42,6 +42,11 @@ def resource_path(relative_path):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+
+        # Разрешаем сворачивание, разворачивание и закрытие
+        self.setWindowFlags(
+            Qt.WindowType.Window | Qt.WindowType.WindowMinMaxButtonsHint | Qt.WindowType.WindowCloseButtonHint
+        )
         icon_path = resource_path(
             "assets/favicon.ico"
         )
@@ -91,6 +96,8 @@ class MainWindow(QMainWindow):
             ("💰  Консолидированные финансы", "consolidated_finance"),
             ("📥  Импорт из Excel", "import_excel"),
             ("⚙️  Настройки", "settings"),
+            ("📖  Руководство", "manual"),  # <-- НОВОЕ
+            ("ℹ️  О программе", "about"),
         ]
 
         for text, key in menu_items:
@@ -133,6 +140,12 @@ class MainWindow(QMainWindow):
                 page = SettingsView()  # ← НОВОЕ
             elif key == "import_excel":
                 page = self._create_import_page()
+            elif key == "manual":
+                from views.manual_view import ManualView
+                page = ManualView()
+            elif key == "about":
+                from views.about_view import AboutView
+                page = AboutView()
             else:
                 page = QLabel(placeholders.get(key, text))
                 page.setAlignment(Qt.AlignmentFlag.AlignCenter)

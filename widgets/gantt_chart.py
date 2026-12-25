@@ -1,7 +1,9 @@
 # widgets/gantt_chart.py
+import datetime
+
 from PyQt6.QtWidgets import QWidget, QVBoxLayout
 import pyqtgraph as pg
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import numpy as np
 
 
@@ -16,16 +18,12 @@ class GanttChartWidget(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        # Создаём график
-        self.plot = pg.PlotWidget()
+        self.date_axis = pg.DateAxisItem(orientation="bottom")
+        self.plot = pg.PlotWidget(axisItems={'bottom': self.date_axis})
         self.plot.setBackground('w')
         self.plot.showGrid(x=True, y=True, alpha=0.3)
         self.plot.setLabel('bottom', 'Время')
         self.plot.setLabel('left', 'Задачи')
-
-        # Настройка оси X для дат
-        self.date_axis = pg.DateAxisItem(orientation="bottom")
-        self.plot = pg.PlotWidget(axisItems = {'bottom': self.date_axis})
 
         layout.addWidget(self.plot)
 
@@ -35,10 +33,11 @@ class GanttChartWidget(QWidget):
         if not tasks:
             return
         epoch = date(1970, 1, 1)
+
         def timestamp(value):
-            return (
-                    value - epoch
-            ).total_seconds()
+            if isinstance(value, datetime):
+                value = value.date()
+            return (value - epoch).total_seconds()
 
         labels = []
 

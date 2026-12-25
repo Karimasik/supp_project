@@ -18,10 +18,8 @@ from database import SessionLocal
 class ConsolidatedTableModel(QAbstractTableModel):
     """Модель сводной таблицы по всем проектам."""
 
-    HEADERS = [
-        "Проект", "Шифр", "Заказчик", "ГИП", "Статус",
-        "Договор (₽)", "Бюджет (₽)", "Получено (₽)",
-        "Разница Договор/Бюджет (₽)", "Разница (%)", "Маржа (%)"
+    HEADERS = ["Шифр", "Проект", "Договор (₽)", "Бюджет (₽)",
+        "Факт получено (₽)", "Маржа (₽)", "Маржа (%)"
     ]
 
     def __init__(self, db: Session):
@@ -29,7 +27,6 @@ class ConsolidatedTableModel(QAbstractTableModel):
         self.db = db
         self.data_list = []
         self.all_rows = []
-
         self.search_text = ""
         self.status_filter = None
         self.gip_filter = None
@@ -42,39 +39,31 @@ class ConsolidatedTableModel(QAbstractTableModel):
         projects = self.db.query(Project).filter(
             Project.status != ProjectStatus.ARCHIVED
         ).all()
-
         self.all_rows = []
         for p in projects:
-            # Бюджет = оборудование + прочие затраты
-            equipment_total = p.equipment_total or 0
-            budget_items_total = sum(b.amount or 0 for b in p.budget_items)
-            budget = equipment_total + budget_items_total
-
-            # Факт = полученные платежи
+            budget = (p.equipment_total or 0) + sum(
+                b.amount or 0 for b in p.budget_items
+            )
             fact = p.total_received or 0
-
-            contract = p.contract_sum or 0
-            deviation = contract - budget
-            deviation_percent = (deviation / budget * 100) if budget > 0 else 0
-            margin_percent = (deviation / contract * 100) if contract > 0 else 0
-
-            self.data_list.append({
-                'project': p,
-                'project_id': p.id,
-                'name': p.name,
-                'code': p.code or "—",
-                'customer': p.customer or "—",
-                'gip': p.gip or "—",
-                'status': p.status.value if p.status else "—",
-                'contract': contract,
-                'budget': budget,
-                'fact': fact,
-                'deviation': deviation,
-                'deviation_percent': deviation_percent,
-                'margin_percent': margin_percent,
+            margin = (p.contract_sum or 0) - budget
+            margin_percent = (
+                (margin / (p.contract_sum or 1)) * 100 if p.contract_sum else 0
+            )
+            self.all_rows.append({
+                "code": p.code or "—",
+                "name": p.name,
+                "contract": p.contract_sum or 0,
+                "budget": budget,
+                "fact": fact,
+                "margin": margin,
+                "margin_percent": margin_percent,
+                # поля для фильтрации:
+                "customer": p.customer or "",
+                "gip": p.gip or "",
+                "project": p,
+                "project_id": p.id,
             })
-
-        self._filter_data()
+        self.data_list = list(self.all_rows)
         self.endResetModel()
 
     def set_filters(
@@ -159,42 +148,16 @@ class ConsolidatedTableModel(QAbstractTableModel):
         return None
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if not index.isValid():
-            return None
+        if not index.isValid(): return None
         row = self.data_list[index.row()]
         col = index.column()
-
         if role == Qt.ItemDataRole.DisplayRole:
-            if col == 0:
-                return row['name']
-            if col == 1:
-                return row['code']
-            if col == 2:
-                return row['customer']
-            if col == 3:
-                return row['gip']
-            if col == 4:
-                return row['status']
-            if col == 5:
-                return self._fmt(row['contract'])
-            if col == 6:
-                return self._fmt(row['budget'])
-            if col == 7:
-                return self._fmt(row['fact'])
-            if col == 8:
-                return self._fmt(row['deviation'])
-            if col == 9:
-                return f"{row['deviation_percent']:.1f}%"
-            if col == 10:
-                return f"{row['margin_percent']:.1f}%"
-
-        # Подсветка отрицательной маржи
-        if role == Qt.ItemDataRole.BackgroundRole:
-            if col in [8, 9, 10] and row['deviation'] < 0:
-                return QBrush(QColor(255, 200, 200))  # Красный
-            if col == 10 and row['margin_percent'] > 20:
-                return QBrush(QColor(200, 255, 200))  # Зелёный
-
+            mapping = [row["code"], row["name"], row["contract"], row["budget"], row["fact"],
+                row["margin"], f"{row['margin_percent']:.1f}%"]
+            val = mapping[col]
+            if isinstance(val, float) or isinstance(val, int):
+                return f"{val:,.2f}".replace(",", " ")
+            return str(val)
         return None
 
     def _fmt(self, value):
@@ -336,7 +299,6 @@ class ConsolidatedFinanceView(QWidget):
         self.table.setModel(self.model)
         self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableView.SelectionMode.SingleSelection)
-        self.table.setSortingEnabled(True)
         self.table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Stretch
         )
@@ -354,6 +316,21 @@ class ConsolidatedFinanceView(QWidget):
         layout.addWidget(self.lbl_totals)
 
         self._update_totals()
+
+    def sort(self, column, order=Qt.SortOrder.AscendingOrder):
+        key_map = {
+            0: "code", 1: "name", 2: "contract", 3: "budget",
+            4: "fact", 5: "margin", 6: "margin_percent"
+        }
+        key = key_map.get(column)
+        if not key:
+            return
+        self.beginResetModel()
+        self.data_list.sort(
+            key=lambda r: (r.get(key) is None, r.get(key)),
+            reverse=(order == Qt.SortOrder.DescendingOrder)
+        )
+        self.endResetModel()
 
     def _create_kpi_card(self, title, value, color):
         """Создаёт KPI-карточку."""
@@ -401,7 +378,7 @@ class ConsolidatedFinanceView(QWidget):
         """Обновляет итоговые показатели."""
         total_contract = sum(row['contract'] for row in self.model.data_list)
         total_budget = sum(row['budget'] for row in self.model.data_list)
-        total_margin = sum(row['deviation'] for row in self.model.data_list)
+        total_margin = sum(row.get('margin', 0) or 0 for row in self.model.data_list)
 
         if total_contract > 0:
             avg_margin = (total_margin / total_contract) * 100

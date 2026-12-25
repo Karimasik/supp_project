@@ -4,7 +4,7 @@ from PyQt6.QtWidgets import (
     QTreeView, QTableView, QSplitter,
     QPushButton, QLineEdit, QLabel,
     QFormLayout, QGroupBox, QMessageBox,
-    QHeaderView, QComboBox, QAbstractItemView
+    QHeaderView, QComboBox, QAbstractItemView, QInputDialog
 )
 from PyQt6.QtCore import Qt, QAbstractTableModel, QModelIndex
 from PyQt6.QtGui import QStandardItemModel, QStandardItem
@@ -213,7 +213,7 @@ class CatalogView(QWidget):
         if not item_id:
             return
 
-        eq = self.db.query(EquipmentCatalog).get(item_id)
+        eq = self.db.get(EquipmentCatalog, item_id)
         if not eq:
             return
 
@@ -240,7 +240,7 @@ class CatalogView(QWidget):
             QMessageBox.warning(self, "Внимание", "Выберите позицию в дереве")
             return
 
-        eq = self.db.query(EquipmentCatalog).get(self.current_item_id)
+        eq = self.db.get(EquipmentCatalog, self.current_item_id)
         try:
             eq.price = float(self.edt_price.text()) if self.edt_price.text() else 0
             eq.supplier = self.edt_supplier.text()
@@ -279,29 +279,35 @@ class CatalogView(QWidget):
             self._load_tree()
 
     def _add_child_item(self):
-        """Добавить деталь в выбранный узел."""
         indexes = self.tree_view.selectedIndexes()
         if not indexes:
-            QMessageBox.warning(self, "Внимание", "Сначала выберите родительский узел")
+            QMessageBox.warning(
+                self,
+                "Внимание",
+                "Сначала выберите родительский узел в дереве"
+            )
             return
 
+        # Берем первую колонку (имя)
         item = self.tree_model.itemFromIndex(indexes[0])
         parent_id = item.data(Qt.ItemDataRole.UserRole)
+        parent_name = item.text()
 
-        from PyQt6.QtWidgets import QInputDialog
         name, ok = QInputDialog.getText(
-            self, "Новая деталь",
-            f"Название детали (родитель: {item.text()}):"
+            self, "Новый вложенный элемент",
+            f"Название элемента (будет добавлен в: '{parent_name}'):"
         )
-        if ok and name:
+        if ok and name.strip():
             new_item = EquipmentCatalog(
-                name=name,
+                name=name.strip(),
                 parent_id=parent_id,
-                category="Деталь"
+                category="Подузел/Деталь"
             )
             self.db.add(new_item)
             self.db.commit()
             self._load_tree()
+            # Разворачиваем родителя, чтобы увидеть новый элемент
+            # (можно добавить логику поиска и разворачивания конкретного узла)
 
     def _delete_item(self):
         """Удалить выбранную позицию (с дочерними)."""
@@ -314,7 +320,7 @@ class CatalogView(QWidget):
         if not item_id:
             return
 
-        eq = self.db.query(EquipmentCatalog).get(item_id)
+        eq = self.db.get(EquipmentCatalog, item_id)
         if not eq:
             return
 

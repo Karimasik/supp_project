@@ -2,7 +2,7 @@
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QGroupBox, QLabel, QScrollArea, QSplitter,
-    QPushButton, QFileDialog, QMessageBox
+    QPushButton, QFileDialog, QMessageBox, QComboBox
 )
 from PyQt6.QtCore import Qt
 from sqlalchemy.orm import Session
@@ -20,6 +20,7 @@ class DashboardView(QWidget):
     def __init__(self):
         super().__init__()
         self.db: Session = SessionLocal()
+        self.current_projects = []
         self._init_ui()
         self._refresh()
 
@@ -86,58 +87,100 @@ class DashboardView(QWidget):
         kpi_group.setLayout(kpi_layout)
         main_layout.addWidget(kpi_group)
 
-        # ===== ГРАФИКИ (2x2) =====
-        charts_layout = QGridLayout()
-        charts_layout.setSpacing(15)
+        # ===== НАВИГАЦИЯ ПО ДАШБОРДУ =====
+        nav_layout = QHBoxLayout()
+        nav_layout.addWidget(QLabel("<b>Отображаемый раздел:</b>"))
+        self.cmb_dashboard_view = QComboBox()
+        self.cmb_dashboard_view.addItems([
+            "📊 Обзор портфеля (KPI + Здоровье)",
+            "🗺 Сводная дорожная карта",
+            "💸 Денежные потоки"
+        ])
+        self.cmb_dashboard_view.currentIndexChanged.connect(self._switch_dashboard_view)
+        self.cmb_dashboard_view.setStyleSheet("padding: 8px; font-weight: 600;")
+        nav_layout.addWidget(self.cmb_dashboard_view)
+        nav_layout.addStretch()
+        main_layout.addLayout(nav_layout)
 
-        # 1. Pie Chart светофора
-        self.health_chart = pg.PlotWidget(title="Распределение проектов по здоровью")
-        self.health_chart.setBackground('w')
-        self.health_chart.setMinimumHeight(300)
-        charts_layout.addWidget(self.health_chart, 0, 0)
+        # ===== КОНТЕЙНЕР ДЛЯ ГРАФИКОВ =====
+        self.chart_container = QWidget()
+        self.chart_layout = QVBoxLayout(self.chart_container)
+        self.chart_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.addWidget(self.chart_container)
 
-        # 2. Сводная Ганта по проектам (только ключевые вехи)
-        self.gantt_chart = pg.PlotWidget(title="Сводная дорожная карта (ключевые вехи)")
-        self.gantt_chart.setBackground('w')
-        self.gantt_chart.setMinimumHeight(300)
-        self.date_axis = pg.DateAxisItem(orientation='bottom')
-        self.gantt_chart.setAxisItems({'bottom': self.date_axis})
-        charts_layout.addWidget(self.gantt_chart, 0, 1)
+        # Инициализируем все графики, но показываем только один
+        self._init_charts()
+        self._switch_dashboard_view(0)  # Показываем первый по умолчанию
 
-        # 3. График денежных потоков (план vs факт)
-        self.cashflow_chart = pg.PlotWidget(title="Денежные потоки: План vs Факт")
-        self.cashflow_chart.setBackground('w')
-        self.cashflow_chart.setMinimumHeight(300)
-        self.cashflow_chart.setLabel('bottom', 'Месяц')
-        self.cashflow_chart.setLabel('left', 'Сумма (₽)')
-        self.cashflow_chart.addLegend()
-        charts_layout.addWidget(self.cashflow_chart, 1, 0)
-
-        # 4. Статусная сводка (текстовая таблица)
-        status_group = QGroupBox("Сводка по проектам")
-        status_layout = QVBoxLayout()
-        self.status_table_label = QLabel()
-        self.status_table_label.setStyleSheet(
-            """
-            font-size: 12px;
-            padding: 10px;
-            background-color: #f8f9fa;
-            border: 1px solid #dee2e6;
-            border-radius: 5px;
-        """
-        )
-        self.status_table_label.setWordWrap(True)
-        status_layout.addWidget(self.status_table_label)
-        status_group.setLayout(status_layout)
-        charts_layout.addWidget(status_group, 1, 1)
-
-        main_layout.addLayout(charts_layout)
-
+        # Привязываем содержимое к скроллу и скролл — к самому виджету
         scroll.setWidget(container)
-
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
         outer_layout.addWidget(scroll)
+
+
+    def _init_charts(self):
+        """Инициализирует все графики, но не добавляет их в layout сразу."""
+        # 1. KPI и Pie Chart (Обзор)
+        self.view_overview = QWidget()
+        layout_overview = QVBoxLayout(self.view_overview)
+        layout_overview.setContentsMargins(0, 0, 0, 0)
+
+        self.health_chart = pg.PlotWidget(title="Распределение проектов по здоровью")
+        self.health_chart.setBackground('#ffffff')
+        self.health_chart.setMouseEnabled(x=False, y=False)  # ОТКЛЮЧАЕМ ЗУМ
+        layout_overview.addWidget(self.health_chart)
+
+        # 2. Гант
+        self.view_gantt = QWidget()
+        layout_gantt = QVBoxLayout(self.view_gantt)
+        layout_gantt.setContentsMargins(0, 0, 0, 0)
+        self.gantt_chart = pg.PlotWidget(title="Сводная дорожная карта")
+        self.gantt_chart.setBackground('#ffffff')
+        self.gantt_chart.setMouseEnabled(x=False, y=False)  # ОТКЛЮЧАЕМ ЗУМ
+        self.gantt_chart.setAxisItems({'bottom': pg.DateAxisItem(orientation='bottom')})
+        layout_gantt.addWidget(self.gantt_chart)
+
+        # 3. Финансы
+        self.view_finance = QWidget()
+        layout_finance = QVBoxLayout(self.view_finance)
+        layout_finance.setContentsMargins(0, 0, 0, 0)
+        self.cashflow_chart = pg.PlotWidget(title="Денежные потоки: План vs Факт")
+        self.cashflow_chart.setBackground('#ffffff')
+        self.cashflow_chart.setMouseEnabled(x=False, y=False)  # ОТКЛЮЧАЕМ ЗУМ
+        self.cashflow_chart.addLegend()
+        layout_finance.addWidget(self.cashflow_chart)
+
+        self.status_table_label = QLabel()
+        self.status_table_label.setTextFormat(Qt.TextFormat.RichText)
+        layout_overview.addWidget(self.status_table_label)
+
+    def _switch_dashboard_view(self, index):
+        """Переключает видимый график."""
+        # Очищаем контейнер
+        for i in reversed(range(self.chart_layout.count())):
+            self.chart_layout.itemAt(i).widget().setParent(None)
+
+        # Добавляем нужный
+        if index == 0:
+            self.chart_layout.addWidget(self.view_overview)
+            self._draw_health_pie(
+                self.current_projects
+            )  # Нужно сохранить projects в self.current_projects при _refresh
+        elif index == 1:
+            self.chart_layout.addWidget(self.view_gantt)
+            self._draw_portfolio_gantt(self.current_projects)
+        elif index == 2:
+            self.chart_layout.addWidget(self.view_finance)
+            self._draw_cashflow(self.current_projects)
+
+    def _refresh(self):
+        self.current_projects = self.db.query(Project).filter(
+            Project.status != ProjectStatus.ARCHIVED
+        ).all()
+        # ... ваш код обновления KPI ...
+        # Вызываем перерисовку текущего вида
+        self._switch_dashboard_view(self.cmb_dashboard_view.currentIndex())
 
     def _create_kpi_card(self, title, value, color):
         """Создаёт KPI-карточку."""
@@ -175,8 +218,14 @@ class DashboardView(QWidget):
         projects = self.db.query(Project).filter(
             Project.status != ProjectStatus.ARCHIVED
         ).all()
+        self.current_projects = projects
 
         if not projects:
+            for card in (
+                    self.kpi_total, self.kpi_budget, self.kpi_equipment,
+                    self.kpi_received, self.kpi_margin
+            ):
+                card.findChildren(QLabel)[1].setText("0")
             return
 
         # ===== KPI =====
@@ -452,3 +501,8 @@ class DashboardView(QWidget):
             )
         except Exception as e:
             QMessageBox.critical(self, "Ошибка экспорта", str(e))
+
+    def showEvent(self, event):
+        """Автоматически обновлять дашборд при каждом открытии вкладки."""
+        self._refresh()
+        super().showEvent(event)

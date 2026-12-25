@@ -293,6 +293,8 @@ class ProjectDialog(QDialog):
         self.edt_customer.setPlaceholderText('Заказчик')
 
         self.edt_end_customer = QLineEdit()
+        self.edt_end_customer.setPlaceholderText("Конечный заказчик")
+
         self.edt_gip = QLineEdit()
         self.edt_gip.setPlaceholderText("Руководитель проекта")
 
@@ -462,7 +464,7 @@ class RegistryView(QWidget):
         btn_layout = QHBoxLayout()
         self.btn_add = QPushButton("➕ Новый проект")
         self.btn_edit = QPushButton("✏ Редактировать")
-        self.btn_delete = QPushButton("🗑 Архивировать")
+        self.btn_delete = QPushButton("🗑 Удалить")
         self.btn_refresh = QPushButton("🔄 Обновить")
         self.btn_export = QPushButton("📥 Экспорт в Excel")
 
@@ -471,7 +473,7 @@ class RegistryView(QWidget):
 
         self.btn_add.clicked.connect(self._add_project)
         self.btn_edit.clicked.connect(self._edit_project)
-        self.btn_delete.clicked.connect(self._archive_project)
+        self.btn_delete.clicked.connect(self._delete_project)
         self.btn_refresh.clicked.connect(self._reload)
         self.btn_export.clicked.connect(self._export_registry)
 
@@ -500,6 +502,8 @@ class RegistryView(QWidget):
         header.setSectionResizeMode(
             QHeaderView.ResizeMode.Interactive
         )
+        self.table.resizeColumnsToContents()  # Автоподбор при загрузке
+        self.table.setWordWrap(True)  # Перенос текста
 
         self.table.setColumnWidth(0, 110)
         self.table.setColumnWidth(1, 260)
@@ -622,19 +626,28 @@ class RegistryView(QWidget):
             self.db.commit()
             self._reload()
 
-    def _archive_project(self):
+    def _delete_project(self):  # Переименовать или добавить новую кнопку
         rows = self.table.selectionModel().selectedRows()
         if not rows:
+            QMessageBox.warning(self, "Внимание", "Выберите проект для удаления")
             return
+
         project = self.model.data_list[rows[0].row()]
-        reply = QMessageBox.question(
-            self, "Подтверждение",
-            f"Архивировать проект '{project.name}'?"
+        reply = QMessageBox.warning(
+            self, "⚠️ Полное удаление",
+            f"Вы действительно хотите БЕЗВОЗВРАТНО удалить проект '{project.name}'?\n\n"
+            f"Это также удалит все связанные этапы, платежи, задачи и спецификации.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
         )
         if reply == QMessageBox.StandardButton.Yes:
-            project.status = ProjectStatus.ARCHIVED
-            self.db.commit()
-            self._reload()
+            try:
+                self.db.delete(project)
+                self.db.commit()
+                self._reload()
+            except Exception as e:
+                self.db.rollback()
+                QMessageBox.critical(self, "Ошибка", f"Не удалось удалить: {e}")
 
     def _open_project(self, index):
         """Двойной клик — открывает детализацию проекта."""
@@ -678,4 +691,24 @@ class RegistryView(QWidget):
         self.cmb_health_filter.blockSignals(False)
 
         self._apply_filter()
+
+    def keyPressEvent(self, event):
+        """Обработка нажатий клавиш для быстрого управления."""
+        if event.key() == Qt.Key.Key_Delete:
+            # Если таблица в фокусе и есть выделение
+            if self.table.hasFocus() and self.table.selectionModel().hasSelection():
+                self._delete_project()  # Вызываем метод удаления
+                event.accept()
+                return
+
+        if event.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return):
+            # Двойной клик аналог - открытие проекта
+            if self.table.hasFocus() and self.table.selectionModel().hasSelection():
+                rows = self.table.selectionModel().selectedRows()
+                if rows:
+                    self._open_project(rows[0])
+                    event.accept()
+                    return
+
+        super().keyPressEvent(event)
 
