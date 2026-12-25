@@ -214,7 +214,7 @@ class ProjectStagesTab(QWidget):
 
         btn_layout = QHBoxLayout()
         self.btn_add = QPushButton("➕ Добавить этап")
-        self.btn_add_template = QPushButton("📋 Заполнить из шаблона (Первый завод)")
+        self.btn_add_template = QPushButton("📋 Заполнить из шаблона")
         self.btn_edit = QPushButton("✏ Редактировать")
         self.btn_delete = QPushButton("🗑 Удалить")
         self.btn_refresh = QPushButton("🔄 Обновить")

@@ -24,9 +24,31 @@ from views.consolidated_finance_view import ConsolidatedFinanceView
 from views.settings_view import SettingsView
 from utils.backup import create_backup, cleanup_old_backups
 
+from pathlib import Path
+from PyQt6.QtGui import QIcon
+
+from utils.styles import APP_STYLE
+
+def resource_path(relative_path):
+    """Возвращает путь к ресурсу для Python и PyInstaller."""
+
+    if hasattr(sys, "_MEIPASS"):
+        base_path = Path(sys._MEIPASS)
+    else:
+        base_path = Path(__file__).resolve().parent
+
+    return str(base_path / relative_path)
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        icon_path = resource_path(
+            "assets/favicon.ico"
+        )
+
+        self.setWindowIcon(
+            QIcon(icon_path)
+        )
         self.setWindowTitle("СУПП — Система управления портфелем проектов")
         self.setMinimumSize(1280, 800)
 
@@ -123,10 +145,10 @@ class MainWindow(QMainWindow):
         main_layout.addWidget(self.stack, 1)
 
         # ===== STATUS BAR =====
-        self.statusBar().showMessage("Готово | Пользователь: Карим | БД: portfolio.db")
+        self.statusBar().showMessage("Готово | Локальная база данных")
         self.statusBar().setFont(QFont("Segoe UI", 9))
 
-        self.sidebar.setCurrentRow(1)  # Сразу открываем Каталог
+        self.sidebar.setCurrentRow(0)  # Сразу открываем Реестр проектов
 
     def _create_import_page(self):
         """Страница импорта Excel."""
@@ -225,6 +247,13 @@ def main():
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    app.setStyleSheet(APP_STYLE)
+
+    app.setWindowIcon(
+        QIcon(
+            resource_path("assets/favicon.ico")
+        )
+    )
 
     window = MainWindow()
     window.show()
@@ -233,5 +262,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-
 

@@ -169,8 +169,14 @@ class ProjectPassportTab(QWidget):
         self.lbl_customer = QLabel(self.project.customer or "—")
         self.lbl_end_customer = QLabel(self.project.end_customer or "—")
         self.lbl_gip = QLabel(self.project.gip or "—")
+        contract_text = (
+            f"{self.project.contract_sum:,.2f} ₽".replace(",", " ")
+            if self.project.contract_sum is not None
+            else "Не указана"
+        )
+
         self.lbl_contract = QLabel(
-            f"<b>{self.project.contract_sum:,.0f} ₽</b>".replace(",", " ")
+            f"<b>{contract_text}</b>"
         )
 
         req_layout.addRow("Шифр:", self.lbl_code)

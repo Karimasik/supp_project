@@ -53,23 +53,33 @@ def calculate_payment_health(payment: ProjectPayment) -> ProjectHealth:
     - 🔴 Просрочен (> 14 дней)
     """
     today = date.today()
-    risk_boundary = 14  # Горизонт жёлтого сигнала по платежам
+    warning_days = 14
 
-    if payment.status and "оплачен" in payment.status.lower():
+    amount = payment.amount or 0
+    received = payment.received or 0
+
+    # Нулевая или неизвестная сумма не подтверждает оплату.
+    if amount <= 0:
+        return ProjectHealth.YELLOW
+
+    # Полностью оплаченный платёж.
+    if received >= amount:
         return ProjectHealth.GREEN
 
+    # Нет плановой даты — требуется внимание.
     if not payment.planned_date:
-        return ProjectHealth.YELLOW  # Нет даты — требует внимания
-
-    days_until = (payment.planned_date - today).days
-
-    if days_until < 0:
-        # Просрочен
-        overdue = abs(days_until)
-        if overdue > risk_boundary:
-            return ProjectHealth.RED
         return ProjectHealth.YELLOW
-    elif days_until <= risk_boundary:
+
+    days_until = (
+            payment.planned_date - today
+    ).days
+
+    # Просрочка свыше контрольного горизонта.
+    if days_until < -warning_days:
+        return ProjectHealth.RED
+
+    # Просрочен или приближается срок.
+    if days_until <= warning_days:
         return ProjectHealth.YELLOW
 
     return ProjectHealth.GREEN

@@ -3,7 +3,7 @@ from PyQt6.QtWidgets import (
     QWidget, QHBoxLayout, QVBoxLayout, QSplitter,
     QTreeView, QTableView, QPushButton, QLineEdit,
     QLabel, QHeaderView, QMessageBox, QSpinBox,
-    QDoubleSpinBox, QAbstractItemView
+    QDoubleSpinBox, QAbstractItemView, QTreeWidget, QTreeWidgetItem
 )
 from PyQt6.QtCore import Qt, QAbstractTableModel, QModelIndex
 from PyQt6.QtGui import QStandardItemModel, QStandardItem
@@ -147,6 +147,22 @@ class ProjectEquipmentTab(QWidget):
         self.spec_table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         right_layout.addWidget(self.spec_table)
 
+        self.spec_tree = QTreeWidget()
+
+        self.spec_tree.setHeaderLabels([
+            "Позиция",
+            "Наименование",
+            "Количество",
+            "Стоимость, ₽"
+        ])
+
+        self.spec_tree.setAlternatingRowColors(True)
+        self.spec_tree.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+
+        right_layout.addWidget(self.spec_tree)
+
         # Итоговая строка
         self.lbl_total = QLabel()
         self.lbl_total.setStyleSheet(
@@ -254,3 +270,48 @@ class ProjectEquipmentTab(QWidget):
         self.lbl_total.setText(
             f"💰 Стоимость основного оборудования: {total:,.0f} ₽".replace(",", " ")
         )
+
+    def _reload_spec_tree(self):
+        """Строит дерево проектной спецификации."""
+        self.spec_tree.clear()
+        items = (
+            self.db.query(ProjectEquipment)
+            .filter(
+                ProjectEquipment.project_id
+                == self.project.id
+            )
+            .order_by(ProjectEquipment.id)
+            .all()
+        )
+        by_parent = {}
+        for item in items:
+            by_parent.setdefault(
+                item.parent_id,
+                []
+            ).append(item)
+
+        def add_children(parent_id, parent_widget):
+            for item in by_parent.get(parent_id, []):
+                tree_item = QTreeWidgetItem([
+                    item.position_code or "—",
+                    item.display_name,
+                    f"{item.quantity or 0:g}",
+                    f"{item.total_price:,.2f}".replace(",", " ")
+                ])
+                tree_item.setData(
+                    0,
+                    Qt.ItemDataRole.UserRole,
+                    item.id
+                )
+                if parent_widget is None:
+                    self.spec_tree.addTopLevelItem(
+                        tree_item
+                    )
+                else:
+                    parent_widget.addChild(
+                        tree_item
+                    )
+                add_children(item.id, tree_item)
+
+        add_children(None, None)
+        self.spec_tree.expandAll()

@@ -13,78 +13,259 @@ from models import Project, ProjectStatus, ProjectHealth
 from database import SessionLocal
 from views.project_detail_view import ProjectDetailView
 
+from widgets.nullable_date_edit import NullableDateEdit
+
+from models import ProjectType
+
+def format_money(value):
+    """Единое отображение денежных значений."""
+    if value is None:
+        return "—"
+
+    return f"{value:,.2f}".replace(",", " ")
+
 
 class ProjectsTableModel(QAbstractTableModel):
-    """Модель таблицы проектов."""
+    """Модель реестра проектов с фильтрацией и сортировкой."""
 
     HEADERS = [
-        "Шифр", "Название", "Заказчик", "ГИП", "Статус",
-        "Здоровье", "Начало", "Окончание", "Договор (₽)",
+        "Шифр",
+        "Название",
+        "Заказчик",
+        "ГИП",
+        "Статус",
+        "Состояние",
+        "Начало",
+        "Окончание",
+        "Договор (₽)",
         "Остаток (₽)"
     ]
 
     def __init__(self, db: Session):
         super().__init__()
         self.db = db
+
+        self.all_projects = []
         self.data_list = []
+
+        self.search_text = ""
+        self.status_filter = None
+        self.health_filter = None
+
+        self.sort_column = 0
+        self.sort_order = Qt.SortOrder.AscendingOrder
+
         self.reload()
 
     def reload(self):
+        """Повторно загружает данные и сохраняет активные фильтры."""
         self.beginResetModel()
-        self.data_list = (
-            self.db.query(Project).order_by(Project.start_date.desc()).all()
+
+        self.all_projects = (
+            self.db.query(Project)
+            .order_by(Project.id.desc())
+            .all()
         )
+
+        self._filter_data()
+        self._sort_data()
+
+        self.endResetModel()
+
+    def set_filters(
+        self,
+        search_text="",
+        status=None,
+        health=None
+    ):
+        """Устанавливает критерии фильтрации."""
+        self.beginResetModel()
+
+        self.search_text = search_text.strip().lower()
+        self.status_filter = status
+        self.health_filter = health
+
+        self._filter_data()
+        self._sort_data()
+
+        self.endResetModel()
+
+    def _filter_data(self):
+        """Формирует список проектов для отображения."""
+        result = []
+
+        for project in self.all_projects:
+
+            searchable_text = " ".join([
+                project.code or "",
+                project.name or "",
+                project.customer or "",
+                project.end_customer or "",
+                project.gip or ""
+            ]).lower()
+
+            if (
+                self.search_text
+                and self.search_text not in searchable_text
+            ):
+                continue
+
+            if (
+                self.status_filter is not None
+                and project.status != self.status_filter
+            ):
+                continue
+
+            if (
+                self.health_filter is not None
+                and project.health_color != self.health_filter
+            ):
+                continue
+
+            result.append(project)
+
+        self.data_list = result
+
+    def _sort_data(self):
+        """Сортирует данные по выбранному столбцу."""
+        key_map = {
+            0: lambda p: (p.code or "").lower(),
+            1: lambda p: (p.name or "").lower(),
+            2: lambda p: (p.customer or "").lower(),
+            3: lambda p: (p.gip or "").lower(),
+            4: lambda p: (
+                p.status.value if p.status else ""
+            ),
+            5: lambda p: (
+                p.health_color.value if p.health_color else ""
+            ),
+            6: lambda p: (
+                p.start_date is not None,
+                p.start_date
+            ),
+            7: lambda p: (
+                p.end_date is not None,
+                p.end_date
+            ),
+            8: lambda p: p.contract_sum or 0,
+            9: lambda p: p.total_remaining or 0,
+        }
+
+        key_function = key_map.get(self.sort_column)
+
+        if key_function:
+            self.data_list.sort(
+                key=key_function,
+                reverse=(
+                    self.sort_order
+                    == Qt.SortOrder.DescendingOrder
+                )
+            )
+
+    def sort(
+        self,
+        column,
+        order=Qt.SortOrder.AscendingOrder
+    ):
+        """Сортировка при нажатии на заголовок таблицы."""
+        self.beginResetModel()
+
+        self.sort_column = column
+        self.sort_order = order
+        self._sort_data()
+
         self.endResetModel()
 
     def rowCount(self, parent=QModelIndex()):
+        if parent.isValid():
+            return 0
         return len(self.data_list)
 
     def columnCount(self, parent=QModelIndex()):
+        if parent.isValid():
+            return 0
         return len(self.HEADERS)
 
-    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
-        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
+    def headerData(
+        self,
+        section,
+        orientation,
+        role=Qt.ItemDataRole.DisplayRole
+    ):
+        if (
+            orientation == Qt.Orientation.Horizontal
+            and role == Qt.ItemDataRole.DisplayRole
+            and 0 <= section < len(self.HEADERS)
+        ):
             return self.HEADERS[section]
         return None
 
-    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+    def data(
+        self,
+        index,
+        role=Qt.ItemDataRole.DisplayRole
+    ):
         if not index.isValid():
             return None
-        row = self.data_list[index.row()]
-        col = index.column()
+
+        if not 0 <= index.row() < len(self.data_list):
+            return None
+
+        project = self.data_list[index.row()]
+        column = index.column()
 
         if role == Qt.ItemDataRole.DisplayRole:
-            if col == 0:
-                return row.code or "—"
-            if col == 1:
-                return row.name
-            if col == 2:
-                return row.customer or "—"
-            if col == 3:
-                return row.gip or "—"
-            if col == 4:
-                return row.status.value if row.status else "—"
-            if col == 5:
-                return row.health_color.value if row.health_color else "🟢"
-            if col == 6:
-                return row.start_date.strftime("%d.%m.%Y") if row.start_date else "—"
-            if col == 7:
-                return row.end_date.strftime("%d.%m.%Y") if row.end_date else "—"
-            if col == 8:
-                return f"{row.contract_sum:,.0f}".replace(
-                    ",",
-                    " "
-                ) if row.contract_sum else "—"
-            if col == 9:
-                return f"{row.total_remaining:,.0f}".replace(",", " ")
 
-        # Цветовая подсветка строки по здоровью проекта
+            values = [
+                project.code or "—",
+                project.name or "—",
+                project.customer or "—",
+                project.gip or "—",
+                (
+                    project.status.value
+                    if project.status
+                    else "—"
+                ),
+                (
+                    project.health_color.value
+                    if project.health_color
+                    else "—"
+                ),
+                (
+                    project.start_date.strftime("%d.%m.%Y")
+                    if project.start_date
+                    else "—"
+                ),
+                (
+                    project.end_date.strftime("%d.%m.%Y")
+                    if project.end_date
+                    else "—"
+                ),
+                format_money(project.contract_sum),
+                format_money(project.total_remaining),
+            ]
+
+            return values[column]
+
+        if role == Qt.ItemDataRole.TextAlignmentRole:
+            if column in (8, 9):
+                return (
+                    Qt.AlignmentFlag.AlignRight
+                    | Qt.AlignmentFlag.AlignVCenter
+                )
+
         if role == Qt.ItemDataRole.BackgroundRole:
-            health = row.health_color
+
+            health = project.health_color
+
             if health == ProjectHealth.RED:
-                return QBrush(QColor(255, 200, 200))  # Светло-красный
-            elif health == ProjectHealth.YELLOW:
-                return QBrush(QColor(255, 245, 200))  # Светло-жёлтый
+                return QBrush(QColor("#FCE8E6"))
+
+            if health == ProjectHealth.YELLOW:
+                return QBrush(QColor("#FFF3D6"))
+
+        if role == Qt.ItemDataRole.UserRole:
+            return project.id
 
         return None
 
@@ -121,19 +302,23 @@ class ProjectDialog(QDialog):
         self.cmb_status = QComboBox()
         self.cmb_status.addItems([s.value for s in ProjectStatus])
 
-        self.dt_start = QDateEdit()
-        self.dt_start.setCalendarPopup(True)
-        self.dt_start.setDate(QDate.currentDate())
+        self.cmb_project_type = QComboBox()
 
-        self.dt_end = QDateEdit()
-        self.dt_end.setCalendarPopup(True)
-        self.dt_end.setDate(QDate.currentDate().addMonths(12))
+        for project_type in ProjectType:
+            self.cmb_project_type.addItem(
+                project_type.value,
+                project_type.value
+            )
+
+        self.dt_start = NullableDateEdit()
+        self.dt_end = NullableDateEdit()
 
         self.edt_description = QTextEdit()
         self.edt_description.setMaximumHeight(80)
 
         layout.addRow("Шифр:", self.edt_code)
         layout.addRow("Название:", self.edt_name)
+        layout.addRow("Тип проекта:",self.cmb_project_type)
         layout.addRow("Контрагент:", self.edt_customer)
         layout.addRow("Конечный заказчик:", self.edt_end_customer)
         layout.addRow("ГИП:", self.edt_gip)
@@ -146,7 +331,9 @@ class ProjectDialog(QDialog):
         btn_layout = QHBoxLayout()
         self.btn_save = QPushButton("Сохранить")
         self.btn_cancel = QPushButton("Отмена")
-        self.btn_save.clicked.connect(self.accept)
+        self.btn_save.clicked.connect(
+            self._save_dialog
+        )
         self.btn_cancel.clicked.connect(self.reject)
         btn_layout.addWidget(self.btn_save)
         btn_layout.addWidget(self.btn_cancel)
@@ -178,7 +365,45 @@ class ProjectDialog(QDialog):
                         self.project.end_date.day
                     )
                 )
-            self.edt_description.setPlainText(self.project.description or "")
+            if self.project.project_type:
+                idx = self.cmb_project_type.findData(
+                    self.project.project_type
+                )
+
+                if idx >= 0:
+                    self.cmb_project_type.setCurrentIndex(idx)
+
+            desc = self.project.description
+            self.edt_description.setPlainText(str(desc) if desc is not None else "")
+
+    def _save_dialog(self):
+        if self.validate_data():
+            self.accept()
+
+    def validate_data(self):
+        """Проверяет данные перед сохранением."""
+
+        if not self.edt_name.text().strip():
+            QMessageBox.warning(
+                self,
+                "Не заполнено",
+                "Укажите наименование проекта."
+            )
+            self.edt_name.setFocus()
+            return False
+
+        start = self.dt_start.value()
+        end = self.dt_end.value()
+
+        if start and end and end < start:
+            QMessageBox.warning(
+                self,
+                "Ошибка дат",
+                "Дата окончания не может быть раньше даты начала."
+            )
+            return False
+
+        return True
 
 
 class RegistryView(QWidget):
@@ -218,9 +443,18 @@ class RegistryView(QWidget):
         self.cmb_health_filter.addItem("🔴 Красный", ProjectHealth.RED)
         self.cmb_health_filter.currentIndexChanged.connect(self._apply_filter)
 
+        self.btn_clear_filters = QPushButton("Сбросить")
+        self.btn_clear_filters.setToolTip(
+            "Очистить поиск и вернуть все проекты"
+        )
+        self.btn_clear_filters.clicked.connect(
+            self._clear_filters
+        )
+
         filter_layout.addWidget(self.search_input)
         filter_layout.addWidget(self.cmb_status_filter)
         filter_layout.addWidget(self.cmb_health_filter)
+        filter_layout.addWidget(self.btn_clear_filters)
         filter_layout.addStretch()
         layout.addLayout(filter_layout)
 
@@ -260,6 +494,28 @@ class RegistryView(QWidget):
             QHeaderView.ResizeMode.Stretch
         )
         self.table.setStyleSheet("font-size: 12px;")
+
+        header = self.table.horizontalHeader()
+
+        header.setSectionResizeMode(
+            QHeaderView.ResizeMode.Interactive
+        )
+
+        self.table.setColumnWidth(0, 110)
+        self.table.setColumnWidth(1, 260)
+        self.table.setColumnWidth(2, 180)
+        self.table.setColumnWidth(3, 150)
+        self.table.setColumnWidth(4, 140)
+        self.table.setColumnWidth(5, 100)
+        self.table.setColumnWidth(6, 110)
+        self.table.setColumnWidth(7, 110)
+        self.table.setColumnWidth(8, 150)
+        self.table.setColumnWidth(9, 150)
+
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setWordWrap(False)
+
         self.table.doubleClicked.connect(self._open_project)
 
         layout.addWidget(self.table)
@@ -270,29 +526,50 @@ class RegistryView(QWidget):
         layout.addWidget(self.lbl_stats)
         self._update_stats()
 
-    def _apply_filter(self):
-        """Применяет фильтры (упрощённая версия — фильтруем по отображаемым данным)."""
-        # Для простоты — просто перезагружаем (в продакшене — через QSortFilterProxyModel)
-        self._reload()
+    def _apply_filter(self, *_):
+        """Применяет выбранные фильтры реестра."""
+
+        self.model.set_filters(
+            search_text=self.search_input.text(),
+            status=self.cmb_status_filter.currentData(),
+            health=self.cmb_health_filter.currentData()
+        )
+
+        self._update_stats()
 
     def _reload(self):
         self.model.reload()
         self._update_stats()
 
     def _update_stats(self):
-        total = len(self.model.data_list)
+        """Обновляет статистику по отображаемым проектам."""
+
+        visible = len(self.model.data_list)
+        total = len(self.model.all_projects)
+
         green = sum(
-            1 for p in self.model.data_list if p.health_color == ProjectHealth.GREEN
+            1
+                for p in self.model.data_list
+                if p.health_color == ProjectHealth.GREEN
         )
+
         yellow = sum(
-            1 for p in self.model.data_list if p.health_color == ProjectHealth.YELLOW
+            1
+                for p in self.model.data_list
+                if p.health_color == ProjectHealth.YELLOW
         )
+
         red = sum(
-            1 for p in self.model.data_list if p.health_color == ProjectHealth.RED
+            1
+                for p in self.model.data_list
+                if p.health_color == ProjectHealth.RED
         )
+
         self.lbl_stats.setText(
-            f"Всего проектов: <b>{total}</b> | "
-            f"🟢 {green} | 🟡 {yellow} | 🔴 {red}"
+            f"Показано: <b>{visible}</b> из <b>{total}</b> | "
+            f"🟢 {green} | "
+            f"🟡 {yellow} | "
+            f"🔴 {red}"
         )
 
     def _add_project(self):
@@ -302,6 +579,7 @@ class RegistryView(QWidget):
                 p = Project(
                     code=dlg.edt_code.text().strip(),
                     name=dlg.edt_name.text().strip(),
+                    project_type=dlg.cmb_project_type.currentData(),
                     customer=dlg.edt_customer.text().strip(),
                     end_customer=dlg.edt_end_customer.text().strip(),
                     gip=dlg.edt_gip.text().strip(),
@@ -309,8 +587,8 @@ class RegistryView(QWidget):
                         dlg.spn_contract.text()
                     ) if dlg.spn_contract.text() else 0,
                     status=ProjectStatus(dlg.cmb_status.currentText()),
-                    start_date=dlg.dt_start.date().toPyDate(),
-                    end_date=dlg.dt_end.date().toPyDate(),
+                    start_date=dlg.dt_start.value(),
+                    end_date=dlg.dt_end.value(),
                     description=dlg.edt_description.toPlainText()
                 )
                 self.db.add(p)
@@ -330,6 +608,7 @@ class RegistryView(QWidget):
         if dlg.exec():
             project.code = dlg.edt_code.text().strip()
             project.name = dlg.edt_name.text().strip()
+            project.project_type = (dlg.cmb_project_type.currentData())
             project.customer = dlg.edt_customer.text().strip()
             project.end_customer = dlg.edt_end_customer.text().strip()
             project.gip = dlg.edt_gip.text().strip()
@@ -337,8 +616,8 @@ class RegistryView(QWidget):
                 float(dlg.spn_contract.text()) if dlg.spn_contract.text() else 0
             )
             project.status = ProjectStatus(dlg.cmb_status.currentText())
-            project.start_date = dlg.dt_start.date().toPyDate()
-            project.end_date = dlg.dt_end.date().toPyDate()
+            project.start_date = dlg.dt_start.value()
+            project.end_date = dlg.dt_end.value()
             project.description = dlg.edt_description.toPlainText()
             self.db.commit()
             self._reload()
@@ -382,4 +661,21 @@ class RegistryView(QWidget):
                                )
             except Exception as e:
                 QMessageBox.critical(self, "Ошибка экспорта", str(e))
+
+    def _clear_filters(self):
+        """Сбрасывает все фильтры реестра."""
+
+        self.search_input.blockSignals(True)
+        self.cmb_status_filter.blockSignals(True)
+        self.cmb_health_filter.blockSignals(True)
+
+        self.search_input.clear()
+        self.cmb_status_filter.setCurrentIndex(0)
+        self.cmb_health_filter.setCurrentIndex(0)
+
+        self.search_input.blockSignals(False)
+        self.cmb_status_filter.blockSignals(False)
+        self.cmb_health_filter.blockSignals(False)
+
+        self._apply_filter()
 

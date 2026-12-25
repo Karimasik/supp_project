@@ -11,7 +11,7 @@ from datetime import datetime, date
 
 def parse_calculation_excel(file_path: str, db: Session) -> Dict:
     """
-    Парсит файл 'Калькуляция Сочинская ТЭС.xlsx' и загружает в БД.
+    Парсит файл 'Калькуляция' и загружает в БД.
     Возвращает статистику: сколько узлов, деталей, материалов импортировано.
     """
     stats = {"nodes": 0, "parts": 0, "materials": 0, "errors": []}
@@ -35,7 +35,7 @@ def _import_materials(xls: pd.ExcelFile, db: Session, stats: Dict):
         # Ищем лист с материалами (обычно первый или с названием)
         df = pd.read_excel(xls, sheet_name=0, header=None)
 
-        # Паттерн для строк с материалами: "Стоимость материала XXX за килограм"
+        # Паттерн для строк с материалами: "Стоимость материала XXX за килограмм"
         material_pattern = re.compile(
             r"Стоимость\s+(.+?)\s+за\s+(кг|гр)",
             re.IGNORECASE
@@ -69,7 +69,7 @@ def _import_materials(xls: pd.ExcelFile, db: Session, stats: Dict):
                         category="Материал",
                         unit=unit,
                         price=price,
-                        description=f"Справочная цена из Калькуляции Сочинская ТЭС"
+                        description=f"Справочная цена из Калькуляции"
                     )
                     db.add(mat)
                     stats["materials"] += 1

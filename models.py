@@ -68,53 +68,41 @@ class ProjectHealth(str, enum.Enum):
     YELLOW = "🟡"
     RED = "🔴"
 
+class ProjectType(str, enum.Enum):
+    BIG_PROJECTS = "Крупные проекты"
+    SMALL_PROJECTS = "Мелкие/Средние проекты"
+    REENGINEERING = "Реинжиниринг"
+    CALCULATION = "Расчёт"
+    DOCUMENTATION = "Разработка РКД"
+    OTHER = "Прочее"
 
 class Project(Base):
     """Реестр проектов (из Паспорта)."""
     __tablename__ = "projects"
 
     id = Column(Integer, primary_key=True)
-    code = Column(String(50), unique=True)  # Шифр: 110701
-    name = Column(String(200), nullable=False)  # Первый завод
+    code = Column(String(50), unique=True)  # Шифр проекта
+    name = Column(String(200), nullable=False)  # Наименование проекта
     customer = Column(String(200))  # Контрагент
     end_customer = Column(String(200))  # Конечный заказчик
-    gip = Column(String(200))  # ГИП (Карим, Руслан)
+    gip = Column(String(200))  # Руководитель проекта
     contract_sum = Column(Float, default=0.0)  # Договорная сумма
     status = Column(SAEnum(ProjectStatus), default=ProjectStatus.ACTIVE)
     health = Column(SAEnum(ProjectHealth), default=ProjectHealth.GREEN)
     start_date = Column(Date)
     end_date = Column(Date)
     description = Text()
+    project_type = Column(String(100), nullable=True, default=ProjectType.OTHER.value)
 
     # Связи
-    equipment = relationship(
-        "ProjectEquipment", back_populates="project",
-        cascade="all, delete-orphan"
-    )
-    tasks = relationship(
-        "Task", back_populates="project",
-        cascade="all, delete-orphan"
-    )
-    budget_items = relationship(
-        "BudgetItem", back_populates="project",
-        cascade="all, delete-orphan"
-    )
-    milestones = relationship(
-        "Milestone", back_populates="project",
-        cascade="all, delete-orphan"
-    )
-    stages = relationship(
-        "ProjectStage", back_populates="project",
-        cascade="all, delete-orphan"
-    )
-    payments = relationship(
-        "ProjectPayment", back_populates="project",
-        cascade="all, delete-orphan"
-    )
-    risks = relationship(
-        "ProjectRisk", back_populates="project",
-        cascade="all, delete-orphan"
-    )
+    equipment = relationship("ProjectEquipment", back_populates="project", cascade="all, delete-orphan")
+    tasks = relationship("Task", back_populates="project", cascade="all, delete-orphan")
+    budget_items = relationship("BudgetItem", back_populates="project", cascade="all, delete-orphan")
+    milestones = relationship("Milestone", back_populates="project", cascade="all, delete-orphan")
+    stages = relationship("ProjectStage", back_populates="project", cascade="all, delete-orphan")
+    payments = relationship("ProjectPayment", back_populates="project", cascade="all, delete-orphan")
+    risks = relationship("ProjectRisk", back_populates="project", cascade="all, delete-orphan")
+    documents = relationship("ProjectDocument", back_populates="project", cascade="all, delete-orphan")
 
     @property
     def total_received(self):
@@ -134,8 +122,13 @@ class Project(Base):
 
     @property
     def equipment_total(self):
-        """Итоговая стоимость оборудования в проекте."""
-        return sum(item.total_price for item in self.equipment)
+        """Стоимость конечных позиций спецификации."""
+
+        return sum(
+            item.total_price
+                for item in self.equipment
+                if not item.children
+        )
 
 
 class ProjectEquipment(Base):
@@ -152,12 +145,49 @@ class ProjectEquipment(Base):
     quantity = Column(Float, default=1.0)
     note = Text()
 
+    parent_id = Column(
+        Integer,
+        ForeignKey("project_equipment.id"),
+        nullable=True
+    )
+
+    position_code = Column(
+        String(50),
+        nullable=True
+    )
+
+    custom_name = Column(
+        String(200),
+        nullable=True
+    )
+
+    parent = relationship(
+        "ProjectEquipment",
+        remote_side=[id],
+        back_populates="children"
+    )
+
+    children = relationship(
+        "ProjectEquipment",
+        back_populates="parent"
+    )
+
     project = relationship("Project", back_populates="equipment")
     catalog_item = relationship("EquipmentCatalog", back_populates="project_items")
 
     @property
     def total_price(self):
         return self.quantity * (self.catalog_item.price if self.catalog_item else 0)
+
+    @property
+    def display_name(self):
+        if self.custom_name:
+            return self.custom_name
+
+        if self.catalog_item:
+            return self.catalog_item.name
+
+        return "Без наименования"
 
 
 # ===== ГРАФИК И БЮДЖЕТ =====
@@ -179,11 +209,84 @@ class Task(Base):
     project = relationship("Project", back_populates="tasks")
     assignee = relationship("Resource", back_populates="tasks")
 
+    parent_id = Column(Integer, ForeignKey("tasks.id"), nullable=True)
+    stage_id = Column(Integer, ForeignKey("project_stages.id"), nullable=True)
+    equipment_id = Column(Integer, ForeignKey("project_equipment.id"), nullable=True)
+    node_code = Column(String(50), nullable=True)
+    sort_order = Column(Integer, default=0)
+
+    planned_start = Column(Date, nullable=True)
+    planned_end = Column(Date, nullable=True)
+
+    forecast_start = Column(Date, nullable=True)
+    forecast_end = Column(Date, nullable=True)
+
+    fact_start = Column(Date, nullable=True)
+    fact_end = Column(Date, nullable=True)
+
+    parent = relationship("Task", remote_side=[id], back_populates="children")
+    children = relationship("Task", back_populates="parent")
+    stage = relationship("ProjectStage", foreign_keys=[stage_id])
+    equipment_item = relationship("ProjectEquipment", foreign_keys=[equipment_id])
+
     @property
     def duration_days(self):
         if self.start_date and self.end_date:
             return (self.end_date - self.start_date).days
         return 0
+
+    @property
+    def hierarchy_level(self):
+        level = 0
+        node = self.parent
+        visited = set()
+
+        while node is not None:
+
+            if node.id in visited:
+                raise ValueError(
+                    "Обнаружен цикл в иерархии задач"
+                )
+
+            visited.add(node.id)
+            level += 1
+            node = node.parent
+
+        return level
+
+    @property
+    def deviation_days(self):
+        if not self.planned_end:
+            return None
+
+        actual_or_forecast = (
+            self.fact_end
+            or self.forecast_end
+        )
+
+        if not actual_or_forecast:
+            return None
+
+        return (
+                actual_or_forecast
+                - self.planned_end
+        ).days
+
+    @property
+    def effective_start(self):
+        return (
+                self.fact_start
+                or self.forecast_start
+                or self.planned_start
+        )
+
+    @property
+    def effective_end(self):
+        return (
+                self.fact_end
+                or self.forecast_end
+                or self.planned_end
+        )
 
 
 class BudgetItem(Base):
@@ -251,6 +354,45 @@ class ProjectStage(Base):
         from utils.health_calculator import calculate_stage_health
         return calculate_stage_health(self)
 
+    @property
+    def related_tasks(self):
+        return [
+            task
+            for task in self.project.tasks
+            if task.stage_id == self.id
+        ]
+
+    @property
+    def calculated_forecast_end(self):
+
+        dates = [
+            task.forecast_end
+            for task in self.related_tasks
+            if task.forecast_end
+        ]
+
+        if not dates:
+            return self.forecast_end
+
+        return max(dates)
+
+    @property
+    def calculated_fact_end(self):
+
+        tasks = self.related_tasks
+
+        if not tasks:
+            return self.fact_end
+
+        # Этап не считаем завершённым,
+        # если не все работы имеют факт.
+        if not all(task.fact_end for task in tasks):
+            return None
+
+        return max(
+            task.fact_end
+                for task in tasks
+        )
 
 class ProjectPayment(Base):
     """Платежи и договорные события (из листа «Платежи»)."""
@@ -302,3 +444,23 @@ class ProjectRisk(Base):
     execution_status = Column(String(50))
 
     project = relationship("Project", back_populates="risks")
+
+    class ProjectDocument(Base):
+        __tablename__ = "project_documents"
+
+        DOCUMENT_TYPES = ["Опросный лист", "Инженерный расчёт", "Конструкторская документация",
+            "Спецификация", "Протокол испытаний", "Договор", "Переписка", "Прочее"
+        ]
+
+        id = Column(Integer, primary_key=True)
+        project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+        title = Column(String(250), nullable=False)
+        document_type = Column(String(100))
+        version = Column(String(50))
+        file_path = Column(Text)
+        responsible_id = Column(Integer, ForeignKey("resources.id"))
+        status = Column(String(100))
+        note = Column(Text)
+        created_at = Column(Date, nullable=True)
+        project = relationship("Project", back_populates="documents")
+        responsible = relationship("Resource")

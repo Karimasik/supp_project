@@ -230,7 +230,7 @@ class ProjectFinanceTab(QWidget):
         layout.addWidget(margin_group)
 
         # Кнопка сохранения
-        self.btn_save = QPushButton("💾 Сохранить договорную сумму и пересчитать")
+        self.btn_save = QPushButton("💾 Пересчитать финансовые показатели")
         self.btn_save.setStyleSheet(
             """
             QPushButton {
@@ -240,7 +240,7 @@ class ProjectFinanceTab(QWidget):
             QPushButton:hover { background-color: #3498db; }
         """
         )
-        self.btn_save.clicked.connect(self._save_contract)
+        self.btn_save.clicked.connect(self._recalculate)
         layout.addWidget(self.btn_save)
 
         layout.addStretch()
@@ -252,8 +252,19 @@ class ProjectFinanceTab(QWidget):
         main_layout.addWidget(scroll)
 
         # Заполняем договорную сумму из проекта
-        if self.project.contract_sum:
-            self.edt_contract.setText(str(int(self.project.contract_sum)))
+        self.edt_contract.setText(
+            (
+                f"{self.project.contract_sum:.2f}"
+                if self.project.contract_sum is not None
+                else ""
+            )
+        )
+
+        self.edt_contract.setReadOnly(True)
+
+        self.edt_contract.setToolTip(
+            "Сумма берётся из реквизитов проекта"
+        )
 
     def _format_money(self, value):
         """Форматирует число в денежный вид."""
@@ -431,12 +442,7 @@ class ProjectFinanceTab(QWidget):
         self.lbl_with_vat.setText(self._format_money(with_vat))
 
         # 4. Маржа
-        try:
-            contract = (
-                float(self.edt_contract.text()) if self.edt_contract.text() else 0
-            )
-        except ValueError:
-            contract = 0
+        contract = self.project.contract_sum or 0
 
         margin = contract - with_vat
         self.lbl_margin.setText(self._format_money(margin))

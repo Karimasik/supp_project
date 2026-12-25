@@ -24,82 +24,104 @@ class GanttChartWidget(QWidget):
         self.plot.setLabel('left', 'Задачи')
 
         # Настройка оси X для дат
-        self.date_axis = pg.DateAxisItem(orientation='bottom')
-        self.plot.setAxisItems({'bottom': self.date_axis})
+        self.date_axis = pg.DateAxisItem(orientation="bottom")
+        self.plot = pg.PlotWidget(axisItems = {'bottom': self.date_axis})
 
         layout.addWidget(self.plot)
 
     def update_tasks(self, tasks):
-        """Обновляет диаграмму по списку задач."""
+        """Отображает план, прогноз и факт."""
         self.plot.clear()
-
         if not tasks:
             return
-
-        # Эпоха для конвертации дат в timestamp
         epoch = date(1970, 1, 1)
+        def timestamp(value):
+            return (
+                    value - epoch
+            ).total_seconds()
 
-        y_positions = []
-        bars = []
-        colors = []
         labels = []
 
-        for i, task in enumerate(tasks):
-            if not task.start_date or not task.end_date:
-                continue
+        for row, task in enumerate(tasks):
 
-            # Конвертируем даты в timestamp
-            x0 = (task.start_date - epoch).total_seconds()
-            x1 = (task.end_date - epoch).total_seconds()
-            width = x1 - x0
+            y = len(tasks) - row - 1
 
-            y_positions.append(i)
-            bars.append((x0, width))
+            label = (
+                f"{task.node_code} {task.name}"
+                if task.node_code
+                else task.name
+            )
 
-            # Цвет по статусу
-            from datetime import date as date_cls
-            today = date_cls.today()
-            if task.progress == 100:
-                colors.append((100, 200, 100, 200))  # Зелёный — завершена
-            elif task.end_date < today:
-                colors.append((230, 100, 100, 220))  # Красный — просрочена
-            elif task.is_milestone:
-                colors.append((100, 150, 230, 220))  # Синий — веха
-            else:
-                colors.append((250, 200, 100, 200))  # Жёлтый — в работе
+            labels.append((y, label))
 
-            labels.append(task.name)
+            periods = [(task.planned_start, task.planned_end, y + 0.23, (65, 135, 210, 210)),
+                (
+                    task.forecast_start,
+                    task.forecast_end,
+                    y,
+                    (240, 165, 65, 220)
+                ),
+                (
+                    task.fact_start,
+                    task.fact_end,
+                    y - 0.23,
+                    (65, 165, 105, 220)
+                ),
+            ]
 
-        if not bars:
-            return
+            for start, end, bar_y, color in periods:
 
-        # Рисуем бары
-        x_vals = [b[0] for b in bars]
-        widths = [b[1] for b in bars]
+                if not start or not end:
+                    continue
 
-        bg = pg.BarGraphItem(
-            x0=x_vals,
-            y=y_positions,
-            height=0.6,
-            width=widths,
-            brushes=colors
+                if end < start:
+                    continue
+
+                x0 = timestamp(start)
+
+                # Включаем последний день.
+                x1 = timestamp(end + timedelta(days=1))
+
+                width = max(
+                    x1 - x0,
+                    24 * 60 * 60
+                )
+
+                bar = pg.BarGraphItem(
+                    x0=[x0],
+                    y=[bar_y],
+                    height=0.19,
+                    width=[width],
+                    brushes=[color]
+                )
+
+                self.plot.addItem(bar)
+
+        self.plot.getAxis("left").setTicks([labels])
+
+        self.plot.setYRange(
+            -0.6,
+            len(tasks) - 0.4
         )
-        self.plot.addItem(bg)
 
-        # Подписи задач слева
-        self.plot.setYRange(-0.5, len(tasks) - 0.5)
-        y_ticks = [(i, labels[i]) for i in range(len(labels))]
-        self.plot.getAxis('left').setTicks([y_ticks])
+        today_ts = timestamp(date.today())
 
-        # Добавляем вертикальную линию "сегодня"
-        today_ts = (date.today() - epoch).total_seconds()
         today_line = pg.InfiniteLine(
             pos=today_ts,
             angle=90,
             movable=False,
-            pen=pg.mkPen('r', width=2, style=pg.QtCore.Qt.PenStyle.DashLine)
+            pen=pg.mkPen(
+                "r",
+                width=2,
+                style=pg.QtCore.Qt.PenStyle.DashLine
+            )
         )
+
         self.plot.addItem(today_line)
 
-        # Подсказки при наведении
-        self.plot.setToolTip("Красная линия — сегодня")
+        self.plot.setToolTip(
+            "Синий — план\n"
+            "Оранжевый — прогноз\n"
+            "Зелёный — факт\n"
+            "Красная линия — сегодня"
+        )

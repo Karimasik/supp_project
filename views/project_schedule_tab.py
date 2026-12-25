@@ -12,13 +12,15 @@ from sqlalchemy.orm import Session
 
 from models import Project, Task, Resource
 from widgets.gantt_chart import GanttChartWidget
+from datetime import date, timedelta
 
 
 class TasksTableModel(QAbstractTableModel):
     """Модель таблицы задач графика."""
     HEADERS = [
-        "№", "Фаза", "Название задачи", "Ответственный",
-        "Начало", "Окончание", "Дней", "Прогресс %", "Веха", "Статус"
+        "№", "Наименование", "Вид работ", "Ответственный",
+        "План начало", "План окончание", "Прогноз начало", "Прогноз окончание",
+        "Факт начало", "Факт окончание", "Отклонение, дн.", "Готовность, %", "Статус"
     ]
 
     def __init__(self, project: Project, db: Session):
@@ -30,8 +32,8 @@ class TasksTableModel(QAbstractTableModel):
 
     def reload(self):
         self.beginResetModel()
-        self.tasks = self.db.query(Task).filter(Task.project_id == self.project.id) \
-            .order_by(Task.start_date).all()
+        self.tasks = (self.db.query(Task).filter(Task.project_id == self.project.id) \
+            .order_by(Task.sort_order, Task.id).all())
         self.endResetModel()
 
     def rowCount(self, parent=QModelIndex()):
@@ -45,6 +47,11 @@ class TasksTableModel(QAbstractTableModel):
             return self.HEADERS[section]
         return None
 
+    def format_date(self, value):
+        if value is None:
+            return "—"
+        return value.strftime("%d.%m.%Y")
+
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
             return None
@@ -52,30 +59,33 @@ class TasksTableModel(QAbstractTableModel):
         col = index.column()
 
         if role == Qt.ItemDataRole.DisplayRole:
-            if col == 0:
-                return str(index.row() + 1)
-            if col == 1:
-                return task.phase or "—"
-            if col == 2:
-                return task.name
-            if col == 3:
-                return task.assignee.full_name if task.assignee else "—"
-            if col == 4:
-                return task.start_date.strftime("%d.%m.%Y") if task.start_date else "—"
-            if col == 5:
-                return task.end_date.strftime("%d.%m.%Y") if task.end_date else "—"
-            if col == 6:
-                return str(task.duration_days)
-            if col == 7:
-                return f"{task.progress}%"
-            if col == 8:
-                return "✓" if task.is_milestone else ""
-            if col == 9:
-                return self._calc_task_status(task)
+            values = [
+                task.node_code or str(index.row() + 1),
+                task.name,
+                task.phase or "—",
+                (
+                    task.assignee.full_name
+                    if task.assignee
+                    else "—"
+                ),
+                self.format_date(task.planned_start),
+                self.format_date(task.planned_end),
+                self.format_date(task.forecast_start),
+                self.format_date(task.forecast_end),
+                self.format_date(task.fact_start),
+                self.format_date(task.fact_end),
+                (
+                    str(task.deviation_days)
+                    if task.deviation_days is not None
+                    else "—"
+                ),
+                f"{task.progress or 0} %",
+                self._calc_task_status(task)
+            ]
+            return values[col]
 
         # Подсветка просроченных задач
         if role == Qt.ItemDataRole.BackgroundRole:
-            from datetime import date
             today = date.today()
             if task.end_date and task.end_date < today and task.progress < 100:
                 return QBrush(QColor(255, 200, 200))  # Красный
@@ -84,15 +94,27 @@ class TasksTableModel(QAbstractTableModel):
         return None
 
     def _calc_task_status(self, task):
-        from datetime import date
         today = date.today()
-        if task.progress == 100:
+        if task.fact_end:
             return "✅ Завершена"
-        if task.end_date and task.end_date < today:
+        if task.progress == 100:
+            return "Готовность 100%, нет факта"
+        control_end = (
+            task.forecast_end
+            or task.planned_end
+        )
+        if control_end and control_end < today:
             return "🔴 Просрочена"
-        if task.start_date and task.start_date > today:
+        control_start = (
+            task.fact_start
+            or task.forecast_start
+            or task.planned_start
+        )
+        if control_start and control_start > today:
             return "⏳ Не начата"
-        return "🟡 В работе"
+        if control_start:
+            return "🟡 В работе"
+        return "Сроки не определены"
 
 
 class TaskDialog(QDialog):
@@ -112,7 +134,7 @@ class TaskDialog(QDialog):
         self.cmb_phase = QComboBox()
         self.cmb_phase.setEditable(True)
         self.cmb_phase.addItems([
-            "Проектирование", "РКД", "Закупка", "Изготовление",
+            "Проектирование", "Закупка", "Изготовление",
             "Сборка", "Испытания", "Упаковка", "Отгрузка"
         ])
 
@@ -208,7 +230,7 @@ class ProjectScheduleTab(QWidget):
         # Панель кнопок
         btn_layout = QHBoxLayout()
         self.btn_add = QPushButton("➕ Добавить задачу")
-        self.btn_add_template = QPushButton("📋 Заполнить из шаблона (Первый завод)")
+        self.btn_add_template = QPushButton("📋 Заполнить из шаблон")
         self.btn_edit = QPushButton("✏ Редактировать")
         self.btn_delete = QPushButton("🗑 Удалить")
         self.btn_refresh = QPushButton("🔄 Обновить")
@@ -315,7 +337,7 @@ class ProjectScheduleTab(QWidget):
         """Заполняет этапы из шаблона 'Первый завод' (из Паспорта)."""
         reply = QMessageBox.question(
             self, "Заполнение из шаблона",
-            "Добавить типовые этапы проекта 'Первый завод'?\n\n"
+            "Добавить типовые этапы проекта?\n\n"
             "(РКД, Закупка, Изготовление, Испытания, Отгрузка)\n\n"
             "Даты будут рассчитаны от даты начала проекта.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
@@ -330,7 +352,6 @@ class ProjectScheduleTab(QWidget):
             )
             return
 
-        from datetime import timedelta
         start = self.project.start_date
 
         template = [

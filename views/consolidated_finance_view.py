@@ -20,14 +20,21 @@ class ConsolidatedTableModel(QAbstractTableModel):
 
     HEADERS = [
         "Проект", "Шифр", "Заказчик", "ГИП", "Статус",
-        "Договор (₽)", "Бюджет (₽)", "Факт (₽)",
-        "Отклонение (₽)", "Отклонение (%)", "Маржа (%)"
+        "Договор (₽)", "Бюджет (₽)", "Получено (₽)",
+        "Разница Договор/Бюджет (₽)", "Разница (%)", "Маржа (%)"
     ]
 
     def __init__(self, db: Session):
         super().__init__()
         self.db = db
         self.data_list = []
+        self.all_rows = []
+
+        self.search_text = ""
+        self.status_filter = None
+        self.gip_filter = None
+        self.customer_filter = None
+        self.project_filter = None
         self.reload()
 
     def reload(self):
@@ -36,7 +43,7 @@ class ConsolidatedTableModel(QAbstractTableModel):
             Project.status != ProjectStatus.ARCHIVED
         ).all()
 
-        self.data_list = []
+        self.all_rows = []
         for p in projects:
             # Бюджет = оборудование + прочие затраты
             equipment_total = p.equipment_total or 0
@@ -53,6 +60,7 @@ class ConsolidatedTableModel(QAbstractTableModel):
 
             self.data_list.append({
                 'project': p,
+                'project_id': p.id,
                 'name': p.name,
                 'code': p.code or "—",
                 'customer': p.customer or "—",
@@ -66,7 +74,78 @@ class ConsolidatedTableModel(QAbstractTableModel):
                 'margin_percent': margin_percent,
             })
 
+        self._filter_data()
         self.endResetModel()
+
+    def set_filters(
+        self,
+        search_text="",
+        status=None,
+        gip=None,
+        customer=None,
+        project_id=None
+    ):
+        """Устанавливает фильтры сводных финансов."""
+
+        self.beginResetModel()
+
+        self.search_text = search_text.strip().lower()
+        self.status_filter = status
+        self.gip_filter = gip
+        self.customer_filter = customer
+        self.project_filter = project_id
+
+        self._filter_data()
+
+        self.endResetModel()
+
+    def _filter_data(self):
+        """Фильтрует предварительно рассчитанные строки."""
+
+        result = []
+
+        for row in self.all_rows:
+
+            searchable_text = " ".join([
+                row["name"] or "",
+                row["code"] or "",
+                row["customer"] or "",
+                row["gip"] or ""
+            ]).lower()
+
+            if (
+                    self.search_text
+                    and self.search_text not in searchable_text
+            ):
+                continue
+
+            if (
+                    self.status_filter is not None
+                    and row["project"].status != self.status_filter
+            ):
+                continue
+
+            if (
+                    self.gip_filter
+                    and row["gip"] != self.gip_filter
+            ):
+                continue
+
+            if (
+                    self.customer_filter
+                    and row["customer"] != self.customer_filter
+            ):
+                continue
+
+            if (
+                    self.project_filter is not None
+                    and row["project_id"] != self.project_filter
+            ):
+                continue
+
+            result.append(row)
+
+        self.data_list = result
 
     def rowCount(self, parent=QModelIndex()):
         return len(self.data_list)
@@ -178,9 +257,54 @@ class ConsolidatedFinanceView(QWidget):
             self.cmb_gip.addItem(gip, gip)
         self.cmb_gip.currentIndexChanged.connect(self._apply_filter)
 
+        self.cmb_customer = QComboBox()
+        self.cmb_customer.addItem("Все заказчики", None)
+
+        customers = {
+            p.customer
+            for p in self.db.query(Project).all()
+            if p.customer
+        }
+
+        for customer in sorted(customers):
+            self.cmb_customer.addItem(customer, customer)
+
+        self.cmb_customer.currentIndexChanged.connect(
+            self._apply_filter
+        )
+
+        self.cmb_project = QComboBox()
+        self.cmb_project.addItem("Все проекты", None)
+
+        projects = (
+            self.db.query(Project)
+            .order_by(Project.name)
+            .all()
+        )
+
+        for project in projects:
+            title = f"{project.code or '—'} | {project.name}"
+
+            self.cmb_project.addItem(
+                title,
+                project.id
+            )
+
+        self.cmb_project.currentIndexChanged.connect(
+            self._apply_filter
+        )
+
+        self.btn_clear_filters = QPushButton("Сбросить")
+        self.btn_clear_filters.clicked.connect(
+            self._clear_filters
+        )
+
         filter_layout.addWidget(self.search_input)
         filter_layout.addWidget(self.cmb_status)
         filter_layout.addWidget(self.cmb_gip)
+        filter_layout.addWidget(self.cmb_customer)
+        filter_layout.addWidget(self.cmb_project)
+        filter_layout.addWidget(self.btn_clear_filters)
         filter_layout.addStretch()
         filter_group.setLayout(filter_layout)
         layout.addWidget(filter_group)
@@ -260,9 +384,17 @@ class ConsolidatedFinanceView(QWidget):
         self._apply_filter()
         self._update_totals()
 
-    def _apply_filter(self):
-        """Применяет фильтры (упрощённо — перезагружаем)."""
-        # В продакшене — через QSortFilterProxyModel
+    def _apply_filter(self, *_):
+        """Применяет фильтры к сводным финансам."""
+
+        self.model.set_filters(
+            search_text=self.search_input.text(),
+            status=self.cmb_status.currentData(),
+            gip=self.cmb_gip.currentData(),
+            customer=self.cmb_customer.currentData(),
+            project_id=self.cmb_project.currentData()
+        )
+
         self._update_totals()
 
     def _update_totals(self):
@@ -318,3 +450,28 @@ class ConsolidatedFinanceView(QWidget):
             QMessageBox.information(self, "Экспорт", f"Отчёт сохранён:\n{file_path}")
         except Exception as e:
             QMessageBox.critical(self, "Ошибка экспорта", str(e))
+
+    def _clear_filters(self):
+        """Сбрасывает фильтры сводных финансов."""
+
+        controls = [
+            self.search_input,
+            self.cmb_status,
+            self.cmb_gip,
+            self.cmb_customer,
+            self.cmb_project
+        ]
+
+        for control in controls:
+            control.blockSignals(True)
+
+        self.search_input.clear()
+        self.cmb_status.setCurrentIndex(0)
+        self.cmb_gip.setCurrentIndex(0)
+        self.cmb_customer.setCurrentIndex(0)
+        self.cmb_project.setCurrentIndex(0)
+
+        for control in controls:
+            control.blockSignals(False)
+
+        self._apply_filter()

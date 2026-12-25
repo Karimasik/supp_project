@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 
 from models import Project, ProjectPayment
 
+from widgets.nullable_date_edit import NullableDateEdit
+
 
 class PaymentsTableModel(QAbstractTableModel):
     HEADERS = ["ID", "Платёж", "Условие", "Сумма (₽)", "Плановая дата",
@@ -93,14 +95,9 @@ class PaymentDialog(QDialog):
         self.spn_amount.setDecimals(2)
         self.spn_amount.setSuffix(" ₽")
 
-        self.dt_planned = QDateEdit()
-        self.dt_planned.setCalendarPopup(True)
-
-        self.dt_forecast = QDateEdit()
-        self.dt_forecast.setCalendarPopup(True)
-
-        self.dt_fact = QDateEdit()
-        self.dt_fact.setCalendarPopup(True)
+        self.dt_planned = NullableDateEdit()
+        self.dt_forecast = NullableDateEdit()
+        self.dt_fact = NullableDateEdit()
 
         self.spn_received = QDoubleSpinBox()
         self.spn_received.setRange(0, 10_000_000_000)
@@ -141,18 +138,41 @@ class PaymentDialog(QDialog):
             self.edt_name.setText(self.payment.name or "")
             self.edt_condition.setPlainText(self.payment.condition or "")
             self.spn_amount.setValue(self.payment.amount or 0)
-            if self.payment.planned_date:
-                self.dt_planned.setDate(QDate(self.payment.planned_date.year,
-                                               self.payment.planned_date.month,
-                                               self.payment.planned_date.day))
-            if self.payment.forecast_date:
-                self.dt_forecast.setDate(QDate(self.payment.forecast_date.year,
-                                                self.payment.forecast_date.month,
-                                                self.payment.forecast_date.day))
-            if self.payment.fact_date:
-                self.dt_fact.setDate(QDate(self.payment.fact_date.year,
-                                            self.payment.fact_date.month,
-                                            self.payment.fact_date.day))
+            if self.payment:
+                self.edt_payment_id.setText(self.payment.payment_id or "")
+                self.edt_name.setText(self.payment.name or "")
+                self.edt_condition.setPlainText(self.payment.condition or "")
+                self.spn_amount.setValue(self.payment.amount or 0)
+
+                # Даты
+                if self.payment.planned_date:
+                    self.dt_planned.setDate(
+                        QDate(
+                            self.payment.planned_date.year,
+                            self.payment.planned_date.month,
+                            self.payment.planned_date.day
+                        )
+                    )
+
+                if self.payment.forecast_date:
+                    self.dt_forecast.setDate(
+                        QDate(
+                            self.payment.forecast_date.year,
+                            self.payment.forecast_date.month,
+                            self.payment.forecast_date.day
+                        )
+                    )
+
+                if self.payment.fact_date:
+                    self.dt_fact.setDate(
+                        QDate(
+                            self.payment.fact_date.year,
+                            self.payment.fact_date.month,
+                            self.payment.fact_date.day
+                        )
+                    )
+
+                self.spn_received.setValue(self.payment.received or 0)
             self.spn_received.setValue(self.payment.received or 0)
             idx = self.cmb_status.findText(self.payment.status or "")
             if idx >= 0:
@@ -187,7 +207,7 @@ class ProjectPaymentsTab(QWidget):
 
         btn_layout = QHBoxLayout()
         self.btn_add = QPushButton("➕ Добавить платёж")
-        self.btn_add_template = QPushButton("📋 Шаблон (Первый завод)")
+        self.btn_add_template = QPushButton("📋 Шаблон")
         self.btn_edit = QPushButton("✏ Редактировать")
         self.btn_delete = QPushButton("🗑 Удалить")
         self.btn_refresh = QPushButton("🔄 Обновить")
@@ -244,9 +264,9 @@ class ProjectPaymentsTab(QWidget):
                 name=dlg.edt_name.text().strip(),
                 condition=dlg.edt_condition.toPlainText().strip(),
                 amount=dlg.spn_amount.value(),
-                planned_date=dlg.dt_planned.date().toPyDate() if dlg.dt_planned.date().year() > 1900 else None,
-                forecast_date=dlg.dt_forecast.date().toPyDate() if dlg.dt_forecast.date().year() > 1900 else None,
-                fact_date=dlg.dt_fact.date().toPyDate() if dlg.dt_fact.date().year() > 1900 else None,
+                planned_date=dlg.dt_planned.value(),
+                forecast_date=dlg.dt_forecast.value(),
+                fact_date=dlg.dt_fact.value(),
                 received=dlg.spn_received.value(),
                 status=dlg.cmb_status.currentText().strip(),
                 responsible=dlg.edt_responsible.text().strip(),
@@ -268,9 +288,9 @@ class ProjectPaymentsTab(QWidget):
             pay.name = dlg.edt_name.text().strip()
             pay.condition = dlg.edt_condition.toPlainText().strip()
             pay.amount = dlg.spn_amount.value()
-            pay.planned_date = dlg.dt_planned.date().toPyDate() if dlg.dt_planned.date().year() > 1900 else None
-            pay.forecast_date = dlg.dt_forecast.date().toPyDate() if dlg.dt_forecast.date().year() > 1900 else None
-            pay.fact_date = dlg.dt_fact.date().toPyDate() if dlg.dt_fact.date().year() > 1900 else None
+            pay.planned_date = dlg.dt_planned.value()
+            pay.forecast_date = dlg.dt_forecast.value()
+            pay.fact_date = dlg.dt_fact.value()
             pay.received = dlg.spn_received.value()
             pay.status = dlg.cmb_status.currentText().strip()
             pay.responsible = dlg.edt_responsible.text().strip()
@@ -332,4 +352,4 @@ class ProjectPaymentsTab(QWidget):
 
         self.db.commit()
         self._reload()
-        QMessageBox.information(self, "Готово", "Добавлено 4 платежа из шаблона 'Первый завод'")
+        QMessageBox.information(self, "Готово", "Добавлено 4 платежа из шаблона")

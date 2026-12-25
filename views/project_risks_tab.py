@@ -254,7 +254,7 @@ class ProjectRisksTab(QWidget):
             self._reload()
 
     def _fill_from_template(self):
-        """Заполняет 5 типовых рисков из Паспорта 'Первый завод'."""
+        """Заполняет 5 типовых рисков."""
         if self.project.risks:
             reply = QMessageBox.question(
                 self, "Подтверждение",
@@ -323,4 +323,4 @@ class ProjectRisksTab(QWidget):
 
         self.db.commit()
         self._reload()
-        QMessageBox.information(self, "Готово", "Добавлено 5 типовых рисков из Паспорта 'Первый завод'")
+        QMessageBox.information(self, "Готово", "Добавлено 5 типовых рисков")

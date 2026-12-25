@@ -78,6 +78,9 @@ class ProjectDetailView(QDialog):
         self.finance_tab = ProjectFinanceTab(self.project, self.db)
         self.tabs.addTab(self.finance_tab, "💰 Финансы")
 
+        # 9. Расчеты и документы - создать наверное
+
+
         layout.addWidget(self.tabs)
 
         # Кнопка закрытия

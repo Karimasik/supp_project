@@ -1,7 +1,8 @@
 # database.py
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker, declarative_base
 import os
+from utils.migrations import migrate_database
 
 # Путь к БД — рядом с main.py
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -26,6 +27,18 @@ def get_db():
     finally:
         db.close()
 
+def _ensure_column(table: str, column: str, ddl_type: str):
+    """Добавляет столбец в таблицу, если его ещё нет."""
+    inspector = inspect(engine)
+    if table not in inspector.get_table_names():
+        return
+    cols = [c["name"] for c in inspector.get_columns(table)]
+    if column in cols:
+        return
+    with engine.connect() as conn:
+        conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {column} {ddl_type}'))
+        conn.commit()
+        print(f"✓ Добавлен столбец {table}.{column}")
 
 def init_db():
     """Создать все таблицы, если их ещё нет. Вызывается при старте."""
@@ -35,4 +48,13 @@ def init_db():
         ProjectEquipment, Milestone, ProjectStage, ProjectPayment, ProjectRisk
     )
     Base.metadata.create_all(bind=engine)
+
+    changes = migrate_database(DB_PATH)
+
+    if changes:
+        print("✓ База данных обновлена:")
+
+        for change in changes:
+            print(f"  + {change}")
+
     print(f"✓ База данных инициализирована: {DB_PATH}")
