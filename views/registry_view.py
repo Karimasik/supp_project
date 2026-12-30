@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QAbstractTableModel, QModelIndex, QDate
 from PyQt6.QtGui import QColor, QBrush
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 from models import Project, ProjectStatus, ProjectHealth
 from database import SessionLocal
@@ -596,7 +597,23 @@ class RegistryView(QWidget):
                     description=dlg.edt_description.toPlainText()
                 )
                 self.db.add(p)
-                self.db.commit()
+                try:
+                    self.db.commit()
+                except IntegrityError as e:
+                    self.db.rollback()
+                    QMessageBox.warning(
+                        self, "Ошибка",
+                        f"Проект с таким шифром уже существует.\n\n{e}"
+                    )
+                    return
+                except Exception as e:
+                    self.db.rollback()
+                    QMessageBox.critical(
+                        self,
+                        "Ошибка",
+                        f"Не удалось сохранить проект:\n{e}"
+                    )
+                    return
                 self._reload()
             except Exception as e:
                 QMessageBox.critical(self, "Ошибка", str(e))

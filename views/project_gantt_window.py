@@ -14,6 +14,10 @@ class ProjectGanttWindow(QDialog):
         self.project = project
         self.db = db
         self.setWindowTitle(f"📊 Диаграмма Ганта: {project.name}")
+        self.setWindowFlags(
+            self.windowFlags() | Qt.WindowType.WindowMaximizeButtonHint
+        )
+        self.setSizeGripEnabled(True)
         self.setMinimumSize(1000, 600)
         self._init_ui()
         self._draw_gantt("all")

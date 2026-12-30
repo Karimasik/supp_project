@@ -103,6 +103,7 @@ class Project(Base):
     payments = relationship("ProjectPayment", back_populates="project", cascade="all, delete-orphan")
     risks = relationship("ProjectRisk", back_populates="project", cascade="all, delete-orphan")
     documents = relationship("ProjectDocument", back_populates="project", cascade="all, delete-orphan")
+    schedule_rows = relationship( "ScheduleRow", back_populates="project", cascade="all, delete-orphan")
 
     @property
     def total_received(self):
@@ -379,11 +380,10 @@ class ProjectStage(Base):
 
     @property
     def related_tasks(self):
-        return [
-            task
-            for task in self.project.tasks
-            if task.stage_id == self.id
-        ]
+        from database import SessionLocal
+        # Или используйте relationship с primaryjoin, если Session доступен
+        return [task for task in self.project.tasks if
+            task.stage_id == self.id]  # Заменить на query.filter
 
     @property
     def calculated_forecast_end(self):
@@ -487,3 +487,14 @@ class ProjectDocument(Base):
     created_at = Column(Date, nullable=True)
     project = relationship("Project", back_populates="documents")
     responsible = relationship("Resource")
+
+class ScheduleRow(Base):
+    """Сырые строки импортированного графика (как в Excel)."""
+    __tablename__ = "schedule_rows"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    row_index = Column(Integer, nullable=False)   # порядок строки
+    data_json = Column(Text, nullable=False)       # JSON: {"Колонка": "значение", ...}
+
+    project = relationship("Project", back_populates="schedule_rows")
